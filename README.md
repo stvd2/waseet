@@ -1,14 +1,103 @@
 # وسيط | سوقك المحلي
 
-React / Express / tRPC / Drizzle starter, adapted from the Sandbox web-db-user template.
+وسيط هو تطبيق سوق إلكتروني محلي يسهّل استعراض المنتجات والتسوق من خلال واجهة حديثة وسريعة. المشروع مبني باستخدام React وExpress وtRPC وDrizzle ORM، مع دعم للأصول المرئية مثل صور المنتجات وفيديو الواجهة الرئيسية.
 
-- `pnpm dev`: development server; honors `PORT` (default 3000).
-- `pnpm build` / `pnpm start`: build and serve `dist/index.js` and `dist/public/`.
-- `pnpm db:migrate`: apply checked-in migrations. `pnpm db:push`: generate and apply new schema changes.
-- `pnpm check` / `pnpm test`: types and application tests.
+## نظرة عامة
 
-Start with the Webdev skill's default-template guide. Platform login, storage, payments and service contracts live in its shared references; read the relevant capability before extending its helper.
+يقدّم المشروع أساسًا قابلًا للتوسعة لتطبيق تجارة إلكترونية، ويتضمن:
 
-`server/_core/publicConfig.ts` exposes only named public runtime values. Private keys stay server-side. The platform serves managed `/manus-storage/` assets; the application does not register a second proxy.
+- صفحة رئيسية لعرض المنتجات والتصنيفات.
+- واجهة React متجاوبة تعمل على الحاسوب والهاتف.
+- خادم Express مع tRPC لبناء واجهات API مكتوبة النوع.
+- تكامل Drizzle ORM ومخطط أولي لقاعدة البيانات.
+- مكوّنات واجهة قابلة لإعادة الاستخدام مبنية على Radix UI وTailwind CSS.
+- طبقات جاهزة للمصادقة والتخزين والإشعارات والخرائط وتوليد الصور.
+- اختبارات للخادم وملفات إعداد للبناء والتشغيل عبر Docker.
 
-Platform configuration is readable and editable through `webdev.config`. Default settings are initial values, not enforced constraints. The agent may modify the files, commands and configuration or follow the flexible guide for another stack.
+## التقنيات المستخدمة
+
+- **الواجهة:** React 19، Vite، TypeScript، Tailwind CSS، Radix UI، Framer Motion.
+- **الخادم:** Node.js، Express، tRPC.
+- **قاعدة البيانات:** Drizzle ORM وMySQL.
+- **الاختبارات والتنسيق:** Vitest وPrettier وTypeScript.
+- **إدارة الحزم:** pnpm.
+
+## المتطلبات
+
+- Node.js 20 أو أحدث.
+- pnpm 10 أو أحدث.
+- قاعدة بيانات MySQL عند تفعيل وظائف الخادم وقاعدة البيانات.
+- متغيرات البيئة المطلوبة للخدمات الخارجية، عند استخدامها، مثل قاعدة البيانات والتخزين والمصادقة.
+
+## التثبيت والتشغيل
+
+```bash
+# تثبيت الاعتماديات
+pnpm install
+
+# تشغيل بيئة التطوير
+pnpm dev
+```
+
+يعمل خادم التطوير افتراضيًا على المنفذ `3000`، ويمكن تغييره عبر المتغير `PORT`.
+
+## أوامر المشروع
+
+```bash
+# تشغيل التطوير
+pnpm dev
+
+# بناء الواجهة والخادم للإنتاج
+pnpm build
+
+# تشغيل النسخة المبنية
+pnpm start
+
+# فحص TypeScript
+pnpm check
+
+# تشغيل الاختبارات
+pnpm test
+
+# إنشاء وترحيل تغييرات قاعدة البيانات
+pnpm db:push
+pnpm db:migrate
+
+# تنسيق الملفات
+pnpm format
+```
+
+## بنية المشروع
+
+```text
+client/       واجهة React والصفحات والمكوّنات والأصول العامة
+server/       خادم Express وواجهات tRPC وخدمات التطبيق
+shared/       الأنواع والثوابت المشتركة بين العميل والخادم
+drizzle/      المخطط وترحيلات قاعدة البيانات
+patches/      ترقيعات الاعتماديات
+Dockerfile    إعداد صورة Docker
+```
+
+## الإعدادات والأمان
+
+- لا تضع المفاتيح السرية أو ملفات `.env` داخل المستودع.
+- تُعرَض إعدادات التشغيل العامة فقط من خلال `server/_core/publicConfig.ts`.
+- يجب إبقاء مفاتيح قواعد البيانات والتخزين والمصادقة في متغيرات بيئة سرية.
+- راجع ملفات `architecture.md` و`requirements.md` قبل إضافة خصائص كبيرة أو تغيير بنية الخدمات.
+
+## Docker
+
+يمكن بناء صورة التطبيق وتشغيلها باستخدام ملف `Dockerfile` المرفق:
+
+```bash
+docker build -t waseet .
+docker run --env-file .env -p 3000:3000 waseet
+```
+
+## الحالة الحالية
+
+هذا المستودع يمثل النسخة الأولية من مشروع وسيط، وهو مُهيّأ للتطوير وإضافة خصائص التجارة الإلكترونية مثل حسابات المستخدمين، إدارة السلة والطلبات، الدفع، ولوحة تحكم الإدارة.
+
+## الترخيص
+
+المشروع مرخّص بموجب **MIT**.
