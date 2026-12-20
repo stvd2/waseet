@@ -1,7 +1,7 @@
 import { COOKIE_NAME, ONE_YEAR_MS, OAUTH_STATE_COOKIE, decodeOAuthState, encodeOAuthState } from "@shared/const";
 import { parse as parseCookieHeader } from "cookie";
 import { randomUUID } from "crypto";
-import type { Express, Request, Response } from "express";
+import type { Express, NextFunction, Request, Response } from "express";
 import { getSessionCookieOptions } from "./cookies";
 import { classifyAuthError, sdk, type OAuthUser } from "./sdk";
 
@@ -49,10 +49,36 @@ function loginFailed(res: Response, reason: "access_denied" | "provider_disabled
   res.redirect(302, `/?login_error=${reason}`);
 }
 
+
+// Per-IP rate limit for the OAuth endpoints: sign-in attempts are cheap for an
+// attacker and expensive for the provider, so cap them well above human use.
+const OAUTH_WINDOW_MS = 5 * 60_000;
+const OAUTH_MAX_REQUESTS = 60;
+const oauthHits = new Map<string, { count: number; resetAt: number }>();
+
+export function oauthRateLimit(req: Request, res: Response, next: NextFunction) {
+  const now = Date.now();
+  const key = req.ip ?? req.socket.remoteAddress ?? "unknown";
+  const entry = oauthHits.get(key);
+  if (!entry || entry.resetAt <= now) {
+    oauthHits.set(key, { count: 1, resetAt: now + OAUTH_WINDOW_MS });
+    if (oauthHits.size > 10_000) {
+      for (const [hitKey, hit] of oauthHits) if (hit.resetAt <= now) oauthHits.delete(hitKey);
+    }
+    return next();
+  }
+  entry.count += 1;
+  if (entry.count > OAUTH_MAX_REQUESTS) {
+    res.setHeader("Retry-After", String(Math.ceil((entry.resetAt - now) / 1000)));
+    return res.status(429).json({ error: "too many sign-in attempts, try again later" });
+  }
+  return next();
+}
+
 export function registerOAuthRoutes(app: Express) {
   // Google, Microsoft and GitHub: the app's own button navigates here and lands
   // on the provider, with the same state protection startLogin() sets up.
-  app.get("/api/oauth/start", async (req: Request, res: Response) => {
+  app.get("/api/oauth/start", oauthRateLimit, async (req: Request, res: Response) => {
     const provider = getQueryParam(req, "provider");
     if (provider !== "google" && provider !== "microsoft" && provider !== "github") {
       res.status(400).json({ error: "provider must be google, microsoft or github" });
@@ -75,7 +101,7 @@ export function registerOAuthRoutes(app: Express) {
     }
   });
 
-  app.get("/api/oauth/callback", async (req: Request, res: Response) => {
+  app.get("/api/oauth/callback", oauthRateLimit, async (req: Request, res: Response) => {
     const code = getQueryParam(req, "code");
     const state = getQueryParam(req, "state");
     const loginError = getQueryParam(req, "error");
