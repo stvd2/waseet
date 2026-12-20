@@ -8,7 +8,7 @@ const media = {
 };
 
 /** Create one store session. Unmounting must also detach browser event handlers. */
-export function mountStore(root, collection) {
+export function mountStore(root, collection, cloud) {
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (type, callback, capture = false) =>
@@ -222,6 +222,28 @@ export function mountStore(root, collection) {
     counts.push(1);
     return id;
   });
+  let catalogReady = false;
+  async function refreshCatalog() {
+    const rows = await cloud.catalog();
+    if (signal.aborted) return;
+    if (rows.length !== records.length || rows.some((p, i) => p.id !== i))
+      throw Error("CATALOG_MISMATCH");
+    for (const row of rows) {
+      const p = records[row.id];
+      Object.assign(p, {
+        title: esc(row.title),
+        brand: esc(row.brand),
+        seller: esc(row.seller),
+        cat: row.cat,
+        price: row.price,
+        before: row.was,
+        off: Math.round((1 - row.price / row.was) * 100),
+        options: row.sizes.filter(Boolean),
+      });
+    }
+    catalogReady = true;
+    if (!pop.open && detailId === null && !$(".search input")?.value) render();
+  }
   const oldPrice = p => (p.off ? "<del>" + money(p.before) + " ر.س</del>" : "");
   const R = id => records[+id];
   const photo = (id, k = 1) =>
@@ -255,6 +277,62 @@ export function mountStore(root, collection) {
     }
   }
   const pop = $("#pop");
+  const pendingKey = "nasj.pending.basket";
+  const checkoutKey = "nasj.pending.checkout";
+  let changed = false,
+    writing = Promise.resolve(),
+    paying = false,
+    changing = false;
+  let retryOrder = null;
+  function syncBasket() {
+    save();
+    if (!cloud) return;
+    changed = true;
+    const snapshot = JSON.stringify({ cart: db.cart, fav: db.fav });
+    try {
+      localStorage.setItem(pendingKey, snapshot);
+    } catch {}
+    writing = writing
+      .then(async () => {
+        await cloud.save(JSON.parse(snapshot));
+        if (localStorage.getItem(pendingKey) === snapshot)
+          localStorage.removeItem(pendingKey);
+      })
+      .catch(() => {
+        if (!signal.aborted)
+          toast("تعذّرت المزامنة. تغييرات السلة والمفضلة محفوظة على الجهاز.");
+      });
+  }
+  async function restoreCloud() {
+    const previous = await cloud.restore();
+    if (signal.aborted) return;
+    if (!changed) {
+      if (localStorage.getItem(pendingKey)) syncBasket();
+      else if (previous?.basket) Object.assign(db, previous.basket);
+    }
+    if (previous && !paying && !changing && !changed) {
+      const historic = db.orders.filter(o => !o.cloud);
+      db.orders = [
+        ...previous.orders,
+        ...historic.filter(o => !previous.orders.some(r => r.id === o.id)),
+      ];
+    }
+    save();
+    if (!pop.open && detailId === null && !$(".search input")?.value) render();
+  }
+  async function changeOrder(o, patch) {
+    if (!o || changing) return;
+    changing = true;
+    try {
+      Object.assign(o, o.cloud ? await cloud.update(o.id, patch) : patch);
+      save();
+      if (!signal.aborted) orderDetails(o.id);
+    } catch {
+      toast("تعذّر تحديث الطلب. حاول مرة أخرى.");
+    } finally {
+      changing = false;
+    }
+  }
   let q = "",
     cat = -1,
     sort = "relevance",
@@ -553,7 +631,8 @@ export function mountStore(root, collection) {
   }
 
   const sizes = p =>
-    p.cat === 11
+    p.options ??
+    (p.cat === 11
       ? ["2–3", "4–5", "6–7", "8–9"]
       : p.id === 52
         ? ["26", "27", "28", "29", "30"]
@@ -563,7 +642,7 @@ export function mountStore(root, collection) {
             : ["40", "41", "42", "43", "44", "45"]
           : [7, 10].includes(p.cat)
             ? ["S", "M", "L", "XL"]
-            : [];
+            : []);
   function stepper(key, n) {
     return (
       '<div class="num">' +
@@ -672,7 +751,7 @@ export function mountStore(root, collection) {
     }
     if (prev) prev.qty += n;
     else db.cart.push({ id: p.id, size, qty: n });
-    save();
+    syncBasket();
     header();
     return true;
   }
@@ -734,7 +813,7 @@ export function mountStore(root, collection) {
     if (!db.cart.length) return cart();
     dialog(
       "مراجعة الطلب",
-      `<form class="stack" id="pay"><div class="notice">تجربة شراء فقط. لا تدخل أي بيانات بنكية أو عنوان شخصي. لن تخصم أي أموال.</div>
+      `<form class="stack" id="pay"><div class="notice">يُحفظ الطلب التجريبي في حساب الضيف لهذا المتصفح. لا تدخل أي بيانات بنكية أو عنوان شخصي. لن تخصم أي أموال.</div>
  <label>مدينة التوصيل<select name="city" class="full">${cityOptions()}</select></label><p class="muted">عنوان تجريبي • التوصيل إلى الباب خلال يومين إلى 5 أيام عمل بعد الشحن.</p>
  <div><b>طريقة الدفع التجريبية</b><div class="row wrapline margin">${["مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div></div>
  <div class="info"><label class="check"><input id="protection" type="checkbox" name="protect"><span><b>حماية إضافية للطلب مقابل 5 ر.س</b>متابعة خاصة لمطالبة النقل. حقوقك النظامية محفوظة دون الاشتراك.</span></label></div>
@@ -743,7 +822,77 @@ export function mountStore(root, collection) {
       "side"
     );
   }
+  async function placeOrder(form) {
+    if (paying || !db.cart.length) return;
+    paying = true;
+    const items = db.cart.map(({ id, size, qty }) => ({ id, size, qty }));
+    const city = form.get("city"),
+      method = form.get("method"),
+      protect = !!form.get("protect");
+    const total = totals(items, protect).total;
+    const key = JSON.stringify([items, city, method, protect, total]);
+    const submit = $("#pay button[type=submit]") || $("#pay .primary");
+    if (submit) {
+      submit.disabled = true;
+      submit.textContent = "جارٍ حفظ الطلب…";
+    }
+    try {
+      if (!catalogReady) await refreshCatalog();
+      if (signal.aborted) return;
+      if (totals(items, protect).total !== total) {
+        checkout();
+        toast("تغيّرت الأسعار. راجع الإجمالي قبل التأكيد.");
+        return;
+      }
+      if (!retryOrder) {
+        try {
+          retryOrder = JSON.parse(localStorage.getItem(checkoutKey));
+        } catch {}
+      }
+      if (retryOrder?.key !== key)
+        retryOrder = { key, id: crypto.randomUUID() };
+      try {
+        localStorage.setItem(checkoutKey, JSON.stringify(retryOrder));
+      } catch {}
+      await writing;
+      const saved = await cloud.checkout(
+        retryOrder.id,
+        items,
+        city,
+        method,
+        protect,
+        total
+      );
+      db.orders = [saved, ...db.orders.filter(r => r.id !== saved.id)];
+      db.city = city;
+      db.cart = [];
+      changed = true;
+      retryOrder = null;
+      try {
+        localStorage.removeItem(checkoutKey);
+        localStorage.removeItem(pendingKey);
+      } catch {}
+      save();
+      if (!signal.aborted) {
+        header();
+        orderDetails(saved.id);
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error.message === "PRICE_CHANGED") {
+        catalogReady = false;
+        toast("تغيّرت الأسعار. حدّث الصفحة وراجع المبلغ.");
+      } else toast("لم نتلقَّ تأكيد الحفظ. سلتك محفوظة ويمكنك إعادة المحاولة.");
+    } finally {
+      paying = false;
+      if (submit) {
+        submit.disabled = false;
+        submit.textContent = "تأكيد الطلب التجريبي";
+      }
+    }
+  }
   function order(form) {
+    if (cloud) return placeOrder(form);
     if (!db.cart.length) return;
     db.city = form.get("city");
     let id = Date.now().toString().slice(-8);
@@ -815,13 +964,13 @@ export function mountStore(root, collection) {
           i.qty +
           (i.size ? " • المقاس " + esc(i.size) : "") +
           "</div></div>" +
-          price(R(i.id).price * i.qty) +
+          price((i.price ?? R(i.id).price) * i.qty) +
           "</div>"
       )
       .join("");
     dialog(
       "طلب رقم " + o.id,
-      `<div class="stack"><div class="notice">محاكاة محلية لحالة الطلب • لم ينفذ دفع أو شحن حقيقي.</div><div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
+      `<div class="stack"><div class="notice">محاكاة لحالة الطلب • لم ينفذ دفع أو شحن حقيقي.</div><div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
  <div class="info stack">${statuses.map((s, j) => '<div class="row ' + (j <= o.step ? "status" : "muted") + '">' + (j <= o.step ? ico("check") : '<span style="width:20px">○</span>') + s + "</div>").join("")}</div>
  ${lines}${summary(o.amount)}
  ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + " • قيد المراجعة التجريبية</b>" + esc(o.issue) + "<p>لم يرسل البلاغ لأي جهة.</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
@@ -925,6 +1074,7 @@ export function mountStore(root, collection) {
     );
   }
   function choose(code, el) {
+    if (paying || changing) return;
     const [a, k, n] = code.split(":"),
       id = +k;
     switch (a) {
@@ -1018,7 +1168,7 @@ export function mountStore(root, collection) {
       case "like": {
         const liked = db.fav.includes(id);
         db.fav = liked ? db.fav.filter(v => v !== id) : [id, ...db.fav];
-        save();
+        syncBasket();
         header();
         root.querySelectorAll('[data-do="like:' + id + '"]').forEach(b => {
           b.classList.toggle("liked", !liked);
@@ -1071,7 +1221,7 @@ export function mountStore(root, collection) {
           $("#qty").innerHTML = stepper("item", qty);
         } else {
           db.cart[id].qty = val;
-          save();
+          syncBasket();
           header();
           cart();
         }
@@ -1079,7 +1229,7 @@ export function mountStore(root, collection) {
       }
       case "remove":
         db.cart.splice(id, 1);
-        save();
+        syncBasket();
         header();
         cart();
         break;
@@ -1089,7 +1239,7 @@ export function mountStore(root, collection) {
       case "track":
         dialog(
           "تتبّع طلبك",
-          '<form id="tracking" class="stack"><p class="muted">أدخل رقم طلب تجريبي أنشأته في هذا المتصفح.</p><label>رقم الطلب<input class="field" name="reference" required maxlength="8" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="12345678"></label><p id="trackResult" role="status"></p><button class="primary">تتبّع الطلب</button>' +
+          '<form id="tracking" class="stack"><p class="muted">أدخل رقم طلب تجريبي أنشأته في هذا المتصفح.</p><label>رقم الطلب<input class="field" name="reference" required maxlength="16" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="12345678"></label><p id="trackResult" role="status"></p><button class="primary">تتبّع الطلب</button>' +
             btn("orders", "عرض طلباتي", "link") +
             "</form>"
         );
@@ -1102,15 +1252,13 @@ export function mountStore(root, collection) {
         break;
       case "advance": {
         let o = db.orders.find(o => o.id === k);
-        if (o && !o.issue && o.step < 7) o.step++;
-        save();
-        orderDetails(k);
+        if (o && !o.issue && o.step < 7) changeOrder(o, { step: o.step + 1 });
         break;
       }
       case "dispute":
         dialog(
           "اعتراض على الطلب " + k,
-          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيحفظ البلاغ كتجربة محلية.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
+          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيُحفظ البلاغ مع طلبك التجريبي.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
         );
         break;
       case "terms":
@@ -1248,9 +1396,9 @@ export function mountStore(root, collection) {
         break;
       case "issue": {
         const o = db.orders.find(o => o.id === form.dataset.key);
-        o.issue = data.get("reason") + " — " + data.get("text");
-        save();
-        orderDetails(o.id);
+        changeOrder(o, {
+          issue: data.get("reason") + " — " + data.get("text"),
+        });
         break;
       }
       case "sell":
@@ -1369,6 +1517,15 @@ export function mountStore(root, collection) {
   );
   footer();
   render();
+  if (cloud) {
+    refreshCatalog().catch(() => {
+      if (!signal.aborted)
+        toast("نعرض الكتالوج المحلي مؤقتًا. سنراجع الأسعار عند تأكيد الطلب.");
+    });
+    restoreCloud().catch(() => {
+      if (!signal.aborted) toast("تعذّر استرجاع طلبات الضيف. تحقق من الاتصال.");
+    });
+  }
   return () => {
     controller.abort();
     clearTimeout(timer);

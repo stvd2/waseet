@@ -1,3 +1,4 @@
+import { cloud } from "@/storefront/cloud";
 import { useLayoutEffect, useRef } from "react";
 import { products } from "@/lib/catalog";
 import { mountStore } from "@/storefront/store.js";
@@ -19,7 +20,7 @@ export default function Home() {
     const shell = document.createElement("template");
     shell.innerHTML = layout;
     root.replaceChildren(sheet, shell.content.cloneNode(true));
-    const unmount = mountStore(root, products);
+    const unmount = mountStore(root, products, cloud);
     return () => {
       unmount();
       root.replaceChildren();

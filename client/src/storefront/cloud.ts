@@ -1,0 +1,176 @@
+import { nasjRequest, submitSample } from "@shared/nasj";
+import { z } from "zod";
+
+const sessionKey = "nasj.guest.v1";
+type Session = {
+  access_token: string;
+  refresh_token: string;
+  expires_at: number;
+  user: { id: string };
+};
+let pending: Promise<Session> | undefined;
+function stored(): Session | null {
+  const raw = localStorage.getItem(sessionKey);
+  return raw ? JSON.parse(raw) : null;
+}
+async function login(): Promise<Session> {
+  const last = stored();
+  if (last && last.expires_at > Date.now() / 1000 + 90) return last;
+  // Never silently replace an existing guest when a refresh fails.
+  const data = last
+    ? await nasjRequest("/auth/v1/token?grant_type=refresh_token", undefined, {
+        refresh_token: last.refresh_token,
+      })
+    : await nasjRequest("/auth/v1/signup", undefined, { data: {} });
+  if (
+    !data?.access_token ||
+    !data?.refresh_token ||
+    !data?.user?.id ||
+    (last && last.user.id !== data.user.id)
+  )
+    throw Error("NO_GUEST");
+  const session = {
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at:
+      data.expires_at ?? Math.floor(Date.now() / 1000) + data.expires_in,
+    user: { id: data.user.id },
+  };
+  localStorage.setItem(sessionKey, JSON.stringify(session));
+  return session;
+}
+async function acquire(): Promise<Session> {
+  if (navigator.locks) return await navigator.locks.request("nasj-auth", login);
+  return login();
+}
+export function guest(): Promise<Session> {
+  if (!pending)
+    pending = acquire().finally(() => {
+      pending = undefined;
+    });
+  return pending;
+}
+
+const product = z.object({
+  id: z.number().int().nonnegative(),
+  title: z.string().max(240),
+  brand: z.string().max(100),
+  seller: z.string().max(100),
+  price: z.number().int().positive(),
+  was: z.number().int().positive(),
+  cat: z.number().int().min(0).max(11),
+  sizes: z.array(z.string().regex(/^[A-Za-z0-9–-]{0,12}$/)),
+});
+const line = z.object({
+  id: z.number().int().min(0).max(54),
+  size: z.string().max(16),
+  qty: z.number().int().min(1).max(10),
+});
+const basket = z.object({
+  cart: z.array(line).max(150),
+  fav: z.array(z.number().int().min(0).max(54)).max(55),
+});
+const order = z
+  .object({
+    id: z.number().int().positive(),
+    city: z.string(),
+    method: z.string(),
+    items: z.array(line.extend({ price: z.number().int().positive() })),
+    amount: z.object({
+      goods: z.number(),
+      ship: z.number(),
+      fee: z.number(),
+      total: z.number(),
+    }),
+    step: z.number().int().min(0).max(7),
+    issue: z.string().nullable(),
+    created_at: z.string(),
+  })
+  .transform(r => ({
+    ...r,
+    id: String(r.id),
+    when: new Date(r.created_at).toLocaleDateString("ar-SA-u-ca-gregory"),
+    cloud: true,
+  }));
+export const cloud = {
+  async catalog() {
+    return z
+      .array(product)
+      .parse(
+        await nasjRequest(
+          "/rest/v1/nasj_products?select=id,title,brand,seller,price,was,cat,sizes&order=id.asc"
+        )
+      );
+  },
+  async restore() {
+    if (!stored()) return null;
+    const { access_token } = await guest();
+    const [b, orders] = await Promise.all([
+      nasjRequest(
+        "/rest/v1/nasj_baskets?select=cart,fav&limit=1",
+        access_token
+      ),
+      nasjRequest(
+        "/rest/v1/nasj_orders?select=id,city,method,items,amount,step,issue,created_at&order=created_at.desc",
+        access_token
+      ),
+    ]);
+    return {
+      basket: b[0] ? basket.parse(b[0]) : null,
+      orders: z.array(order).parse(orders),
+    };
+  },
+  async save(state: z.infer<typeof basket>) {
+    const { access_token, user } = await guest();
+    await nasjRequest(
+      "/rest/v1/nasj_baskets?on_conflict=owner_id",
+      access_token,
+      { owner_id: user.id, ...basket.parse(state) },
+      "POST",
+      "resolution=merge-duplicates,return=minimal"
+    );
+  },
+  async checkout(
+    request: string,
+    items: unknown[],
+    city: string,
+    method: string,
+    protect: boolean,
+    total: number
+  ) {
+    const { access_token } = await guest();
+    const saved = await nasjRequest(
+      "/rest/v1/rpc/nasj_checkout",
+      access_token,
+      {
+        p_request: request,
+        p_items: items,
+        p_city: city,
+        p_method: method,
+        p_protect: protect,
+        p_total: total,
+      }
+    );
+    return order.parse(Array.isArray(saved) ? saved[0] : saved);
+  },
+  async update(id: string, change: { step: number } | { issue: string }) {
+    const { access_token } = await guest();
+    const rows = await nasjRequest(
+      "/rest/v1/nasj_orders?id=eq." + encodeURIComponent(id),
+      access_token,
+      change,
+      "PATCH",
+      "return=representation"
+    );
+    if (rows?.length !== 1) throw new Error("NOT_SAVED");
+    return order.parse(rows[0]);
+  },
+};
+export async function sendSample(
+  reference: string,
+  details: unknown,
+  files: unknown
+) {
+  const { access_token } = await guest();
+  return submitSample(access_token, reference, details, files);
+}
