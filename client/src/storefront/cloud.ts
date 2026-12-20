@@ -62,25 +62,28 @@ const product = z.object({
   sizes: z.array(z.string().regex(/^[A-Za-z0-9–-]{0,12}$/)),
 });
 const line = z.object({
-  id: z.number().int().min(0).max(54),
+  id: z.number().int().min(0).max(2147483647),
   size: z.string().max(16),
   qty: z.number().int().min(1).max(10),
 });
 const basket = z.object({
   cart: z.array(line).max(150),
-  fav: z.array(z.number().int().min(0).max(54)).max(55),
+  fav: z.array(z.number().int().min(0).max(2147483647)).max(55),
 });
 const order = z
   .object({
     id: z.number().int().positive(),
     city: z.string(),
     method: z.string(),
-    items: z.array(line.extend({ price: z.number().int().positive() })),
+    items: z.array(line.extend({ price: z.number().nonnegative(), title: z.string().optional(), seller: z.string().optional() })),
     amount: z.object({
       goods: z.number(),
       ship: z.number(),
       fee: z.number(),
       total: z.number(),
+      simulation: z.boolean().optional(),
+      payment: z.string().optional(),
+      parcels: z.number().int().min(1).max(150).optional(),
     }),
     step: z.number().int().min(0).max(7),
     issue: z.string().nullable(),
@@ -140,7 +143,7 @@ export const cloud = {
   ) {
     const { access_token } = await guest();
     const saved = await nasjRequest(
-      "/rest/v1/rpc/nasj_checkout",
+      "/rest/v1/rpc/nasj_demo_checkout",
       access_token,
       {
         p_request: request,

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { products } from "@/lib/catalog";
+import { cloud } from "@/storefront/cloud";
 import { mountStore } from "@/storefront/store.js";
 import layout from "@/storefront/layout.html?raw";
 import styles from "@/storefront/store.css?inline";
@@ -21,23 +22,28 @@ export default function Home() {
     shell.innerHTML = layout;
     root.replaceChildren(sheet, shell.content.cloneNode(true));
     let active = true;
-    let unmount = mountStore(root, products);
-    fetch("/api/storefront", { credentials: "include", cache: "no-store" })
+    let unmount: (() => void) | undefined;
+    const loading = document.createElement("p");
+    loading.setAttribute("role", "status");
+    loading.textContent = "جارٍ تحميل متجر نَسْج…";
+    root.append(loading);
+    const start = (data: StoreData | null) => {
+      if (!active || unmount) return;
+      loading.remove();
+      unmount = mountStore(root, products, data, cloud);
+    };
+    fetch("/api/storefront", { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(7000) })
       .then(async response => {
         if (!response.ok) throw new Error("Central catalog is not ready");
         return response.json() as Promise<StoreData>;
       })
       .then(data => {
-        if (!active || !Array.isArray(data.categories) || !Array.isArray(data.products)) return;
-        unmount();
-        unmount = mountStore(root, products, data);
+        start(Array.isArray(data.categories) && Array.isArray(data.products) ? data : null);
       })
-      .catch(() => {
-        // Keep the repository's current catalog usable until Supabase is configured.
-      });
+      .catch(() => start(null));
     return () => {
       active = false;
-      unmount();
+      unmount?.();
       root.replaceChildren();
     };
   }, []);
