@@ -56,6 +56,7 @@ function setup() {
   vi.stubGlobal("document", { createElement: element });
   vi.stubGlobal("window", {
     scrollTo: vi.fn(),
+    location: { assign: vi.fn() },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
   });
   vi.stubGlobal(
@@ -147,14 +148,26 @@ describe("NASJ storefront", () => {
     act("advance:" + id);
     expect(read().orders[0].step).toBe(1);
   });
-  it("keeps samples as drafts outside the order list and escapes notes", () => {
-    const { act, submit, read, find } = setup();
+  it("opens the sample page from navigation or a catalog item", () => {
+    const { act } = setup();
     act("sample");
-    act("garment:45");
-    act("sampleNext");
-    submit("sampleForm", { sampleSize: "2–3", sampleNotes: "<b>cotton</b>" });
-    expect(read().samples[0].id).toBe(45);
-    expect(read().orders).toHaveLength(0);
+    expect(window.location.assign).toHaveBeenCalledWith("/sample-request");
+    act("sample:45");
+    expect(window.location.assign).toHaveBeenCalledWith(
+      "/sample-request?product=45"
+    );
+  });
+  it("keeps existing local drafts readable and escapes notes", () => {
+    const { act, storage, find, start } = setup();
+    cleanup();
+    storage.set(
+      stateKey,
+      JSON.stringify({
+        samples: [{ id: 45, size: "2–3", notes: "<b>cotton</b>" }],
+      })
+    );
+    start();
+    act("samples");
     expect(find("#pop").innerHTML).toContain("&lt;b&gt;cotton&lt;/b&gt;");
   });
   it("ignores corrupted storage and products outside the catalog", () => {

@@ -894,168 +894,17 @@ export function mountStore(root, collection) {
     [46, "فستان أطفال", "Girls’ dress"],
     [41, "معطف", "Coat"],
   ].map(([id, ar, en]) => ({ id, ar, en, image: photo(id) }));
-  let garment = null,
-    language = "ar",
-    sampleSize = "",
-    sampleNotes = "";
-  const optionName = (item, language) => item[language];
   const sampleShirt =
     '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3-6 3 2 5 3-1v11h10V10l3 1 2-5-6-3c0 4-8 4-8 0Z"/></svg>';
   function openSample(id) {
-    garment = garments.some(it => it.id === id) ? id : null;
-    sampleSize = "";
-    sampleNotes = "";
-    sampleStep();
-  }
-  function sampleStep() {
-    const en = language === "en",
-      t = en
-        ? {
-            product: "Choose a garment",
-            productHint: "Select one style for your sample.",
-          }
-        : {
-            product: "اختر القطعة",
-            productHint: "حدّد قطعة واحدة لطلب عيّنة منها.",
-          };
-    const cards = garments
-      .map(
-        item =>
-          '<button type="button" data-do="garment:' +
-          item.id +
-          '" class="sample-v2-product ' +
-          (garment === item.id ? "selected" : "") +
-          '" aria-pressed="' +
-          (garment === item.id) +
-          '"><span class="sample-v2-product-image"><img src="' +
-          item.image +
-          '" alt="" loading="lazy"></span><span>' +
-          optionName(item, language) +
-          "</span>" +
-          (garment === item.id ? "<i>" + ico("check") + "</i>" : "") +
-          "</button>"
-      )
-      .join("");
-    const inner =
-      '<div dir="' +
-      (en ? "ltr" : "rtl") +
-      '" lang="' +
-      language +
-      '" class="stack sample-v2"><div class="pair"><h3 class="row"><b>1</b>' +
-      sampleShirt +
-      t.product +
-      "</h3>" +
-      btn("sampleLang", en ? "العربية" : "English", "link") +
-      '</div><p class="muted">' +
-      t.productHint +
-      '</p><div class="sample-v2-products" role="group" aria-label="' +
-      t.product +
-      '">' +
-      cards +
-      '</div><div class="pair">' +
-      btn("samples", en ? "My drafts" : "مسودات العينات", "link") +
-      '<button type="button" data-do="sampleNext" class="primary" ' +
-      (garment === null ? "disabled" : "") +
-      ">" +
-      (en ? "Continue" : "متابعة") +
-      "</button></div></div>";
-    dialog(en ? "Sample request" : "طلب عيّنة", inner, "sampleModal");
-  }
-  function pickGarment(id) {
-    if (!garments.some(item => item.id === id)) return;
-    if (garment !== id) sampleSize = "";
-    garment = id;
-    root.querySelectorAll(".sample-v2-product").forEach(b => {
-      const yes = b.dataset.do === "garment:" + id;
-      b.classList.toggle("selected", yes);
-      b.setAttribute("aria-pressed", String(yes));
-      b.querySelector("i")?.remove();
-      if (yes) b.insertAdjacentHTML("beforeend", "<i>" + ico("check") + "</i>");
-    });
-    const next = $('[data-do="sampleNext"]');
-    if (next) next.disabled = false;
-  }
-  function sampleNext() {
-    const item = garments.find(it => it.id === garment);
-    if (!item) return;
-    const en = language === "en",
-      p = R(garment),
-      options = sizes(p)
-        .map(
-          v =>
-            "<option " +
-            (v === sampleSize ? "selected" : "") +
-            ">" +
-            v +
-            "</option>"
-        )
-        .join("");
-    dialog(
-      en ? "Sample request" : "طلب عيّنة",
-      '<form id="sampleForm" dir="' +
-        (en ? "ltr" : "rtl") +
-        '" class="stack sample-v2"><h3 class="row"><b>2</b>' +
-        (en ? "Sample details" : "مواصفات العيّنة") +
-        '</h3><div class="row"><div class="miniPic">' +
-        img(garment) +
-        "</div><b>" +
-        optionName(item, language) +
-        "</b></div><label>" +
-        (p.cat === 11
-          ? en
-            ? "Age in years"
-            : "العمر بالسنوات"
-          : en
-            ? "Size"
-            : "المقاس") +
-        '<select required class="field full" name="sampleSize"><option value="">' +
-        (en ? "Select" : "اختر") +
-        "</option>" +
-        options +
-        "</select></label><label>" +
-        (en
-          ? "Fabric, colour or other notes (optional)"
-          : "الخامة واللون وأي ملاحظات إضافية (اختياري)") +
-        '<textarea class="field full" name="sampleNotes" maxlength="400" rows="3">' +
-        esc(sampleNotes) +
-        '</textarea></label><p class="muted">' +
-        (en
-          ? "Saved in this browser only. No request is sent to a factory."
-          : "تُحفظ المسودة في هذا المتصفح فقط، ولن تُرسل إلى المصنع.") +
-        '</p><div class="pair">' +
-        btn("sampleBack", en ? "Back" : "رجوع", "link") +
-        '<button type="submit" class="primary">' +
-        (en ? "Save draft" : "حفظ المسودة") +
-        "</button></div></form>",
-      "sampleModal sampleDetails"
-    );
-  }
-  function saveSample(data) {
-    const s = data.get("sampleSize");
-    if (!garments.some(g => g.id === garment) || !sizes(R(garment)).includes(s))
-      return;
-    const drafts = db.samples || [];
-    db.samples = [
-      {
-        id: garment,
-        size: s,
-        notes: String(data.get("sampleNotes") || "")
-          .trim()
-          .slice(0, 400),
-      },
-      ...drafts,
-    ];
-    save();
-    sampleList();
+    const query = garments.some(item => item.id === id) ? "?product=" + id : "";
+    window.location.assign("/sample-request" + query);
   }
   function sampleList() {
-    const en = language === "en";
     dialog(
-      en ? "My sample drafts" : "مسودات العينات",
+      "مسودات العينات",
       '<div class="stack"><p class="muted">' +
-        (en
-          ? "Local drafts only. No samples have been ordered."
-          : "مسودات محلية فقط. لم تُرسل أي طلبات إلى المصانع.") +
+        "مسودات محلية فقط. لم تُرسل أي طلبات إلى المصانع." +
         "</p>" +
         ((db.samples || [])
           .map(
@@ -1063,19 +912,15 @@ export function mountStore(root, collection) {
               '<div class="row info"><div class="miniPic">' +
               img(d.id) +
               "</div><div><b>" +
-              optionName(
-                garments.find(g => g.id === d.id),
-                language
-              ) +
+              (garments.find(g => g.id === d.id)?.ar ?? "قطعة") +
               " · " +
               esc(d.size) +
               "</b><p>" +
               esc(d.notes) +
               "</p></div></div>"
           )
-          .join("") ||
-          "<p>" + (en ? "No drafts yet." : "لا توجد مسودات بعد.") + "</p>") +
-        btn("sample", en ? "New sample" : "طلب عيّنة جديدة", "primary") +
+          .join("") || "<p>" + "لا توجد مسودات بعد." + "</p>") +
+        btn("sample", "طلب عيّنة جديدة", "primary") +
         "</div>"
     );
   }
@@ -1302,21 +1147,6 @@ export function mountStore(root, collection) {
       case "sample":
         openSample(id);
         break;
-      case "garment":
-        pickGarment(id);
-        break;
-      case "sampleLang":
-        language = language === "ar" ? "en" : "ar";
-        sampleStep();
-        break;
-      case "sampleNext":
-        sampleNext();
-        break;
-      case "sampleBack":
-        sampleSize = $("#sampleForm select").value;
-        sampleNotes = $("#sampleForm textarea").value;
-        sampleStep();
-        break;
       case "samples":
         sampleList();
         break;
@@ -1396,9 +1226,6 @@ export function mountStore(root, collection) {
         nav(t ? "search" : "all", scope, t);
         break;
       }
-      case "sampleForm":
-        saveSample(data);
-        break;
       case "tracking": {
         const ref = String(data.get("reference"))
           .trim()
