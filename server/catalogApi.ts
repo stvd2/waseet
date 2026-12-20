@@ -2,11 +2,11 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 import { parse as parseCookie } from "cookie";
-import { sampleRequests, storeCategories, storeProducts } from "../drizzle/catalog-schema";
-import { getCatalogDb } from "./catalogDb";
-import { invokeLLM, listLLMModels } from "./_core/llm";
+import { sampleRequests, storeCategories, storeProducts } from "../drizzle/catalog-schema.js";
+import { getCatalogDb } from "./catalogDb.js";
+import { invokeLLM, listLLMModels } from "./_core/llm.js";
 import { catalog as legacyCatalog, photoCounts } from "../client/src/storefront/inventory.js";
-import { products as nasjProducts } from "../client/src/lib/catalog";
+import { products as nasjProducts } from "../client/src/lib/catalog.js";
 
 const CATEGORY_SEED = ["إلكترونيات", "الجوالات", "الأحذية", "العطور", "الحقائب", "الساعات", "المنزل", "أزياء رجالية", "الرياضة", "الجمال", "أزياء نسائية", "ملابس أطفال"];
 const COOKIE = "nasj_owner_session";
