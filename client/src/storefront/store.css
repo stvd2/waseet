@@ -2354,6 +2354,273 @@ strong,
     opacity: 1;
   }
 }
+.sampleModal {
+  width: min(740px, 95%);
+}
+.sampleDetails {
+  width: min(485px, 95%);
+}
+.sample-v2-products {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.sample-v2 h3 b {
+  border-radius: 50%;
+  background: #ebf3ed;
+  color: var(--green);
+  font-size: 15px;
+  text-align: center;
+  line-height: 30px;
+  width: 30px;
+}
+.sample-v2 h3 svg {
+  width: 19px;
+  height: 19px;
+}
+.sample-v2 h3 {
+  font-size: 1.08rem;
+}
+.sample-v2 .link {
+  font-size: 0.88rem;
+}
+.sample-v2-product {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+  font-size: 0.94rem;
+  padding: 5px 5px 10px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: white;
+  color: var(--ink);
+}
+.sample-v2-product-image {
+  width: 100%;
+  aspect-ratio: 1.12;
+  overflow: hidden;
+  background: #f8f7f2;
+  border-radius: 6px;
+}
+.sample-v2-product-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 29%;
+}
+.sample-v2-product:hover {
+  border-color: #8eaca2;
+}
+.sample-v2-product.selected {
+  box-shadow: inset 0 0 0 1px var(--green);
+  border-color: var(--green);
+  color: var(--green);
+  background: #f2f8f4;
+}
+.sample-v2-product i {
+  position: absolute;
+  top: 10px;
+  inset-inline-end: 10px;
+  width: 23px;
+  height: 23px;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: var(--green);
+  border-radius: 50%;
+  border: 1px solid white;
+}
+.sample-v2-product i svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+.sampleModal .body {
+  padding: 20px;
+}
+.sample-v2 .field {
+  margin-top: 6px;
+}
+.sample-design-guide {
+  margin: 10px 0 12px;
+  border: 1px solid var(--bd);
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f7f5ef;
+}
+.sample-design-guide img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.sample-design-guide figcaption {
+  padding: 6px 9px;
+  color: var(--mut);
+  font-size: .78rem;
+  text-align: center;
+}
+.sample-design-group.has-visual-options .sample-design-options {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+.sample-design-group.has-visual-options .design-option-card {
+  min-height: 104px;
+  display: grid;
+  grid-template-rows: 68px auto;
+  justify-items: center;
+  align-content: center;
+  gap: 4px;
+  padding: 6px 4px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: #fff;
+  text-align: center;
+}
+.sample-design-group.has-visual-options .design-option-card:has(input:checked) {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px #06764b2e;
+  background: #f1fbf8;
+}
+.sample-design-group.has-visual-options .design-option-card input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.design-option-visual {
+  width: 52px;
+  height: 68px;
+  display: grid;
+  place-items: center;
+  color: var(--green);
+  background: #f3f7f6;
+  border-radius: 8px;
+}
+.design-option-visual svg {
+  width: 42px;
+  height: 58px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sample-design-colors {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+  gap: 8px;
+}
+.sample-design-colors .color-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 7px 9px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: #fff;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.sample-design-colors .color-choice:has(input:checked) {
+  border-color: var(--green);
+  background: #f1fbf8;
+  box-shadow: 0 0 0 2px #06764b2e;
+  font-weight: 800;
+}
+.sample-design-colors .color-choice input,
+.sample-custom-color .check input {
+  accent-color: var(--green);
+}
+.color-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  background: var(--swatch);
+  border: 1px solid #1f293733;
+  box-shadow: inset 0 0 0 2px #ffffff99;
+}
+.sample-custom-color {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px;
+  border: 1px dashed var(--bd);
+  border-radius: 10px;
+  background: #fbfaf6;
+}
+.sample-custom-color .check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-inline-end: auto;
+}
+.custom-color-picker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: .85rem;
+  font-weight: 700;
+}
+.custom-color-picker input[type="color"] {
+  width: 44px;
+  height: 34px;
+  padding: 2px;
+  border: 1px solid var(--bd);
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+}
+.sample-custom-color output {
+  direction: ltr;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: .82rem;
+  color: var(--mut);
+}
+.sample-color-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: #f3f7f6;
+  color: var(--mut);
+  font-size: .86rem;
+}
+.sample-color-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--ink);
+  font-weight: 700;
+}
+.sample-color-pill .color-swatch {
+  width: 16px;
+  height: 16px;
+}
+.sample-v2 .pair:last-child {
+  position: sticky;
+  bottom: 0;
+  background: white;
+  padding-block: 8px;
+  z-index: 1;
+}
 .nav .sampleEntry {
   font-weight: 600;
   color: var(--green);
@@ -2361,6 +2628,43 @@ strong,
 .nav .sampleEntry svg {
   width: 18px;
   height: 18px;
+}
+@media (max-width: 570px) {
+  .sample-v2-products {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+  .sample-v2-product-image {
+    aspect-ratio: 1.4;
+  }
+  .sample-v2-product {
+    font-size: 0.86rem;
+    gap: 5px;
+    padding: 4px 4px 7px;
+  }
+  .sampleModal .body {
+    padding: 13px;
+  }
+  .sample-v2 h3 {
+    font-size: 1rem;
+  }
+  .sample-design-group.has-visual-options .sample-design-options {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+  .sample-design-group.has-visual-options .design-option-card {
+    min-height: 92px;
+    grid-template-rows: 56px auto;
+    font-size: .78rem;
+  }
+  .design-option-visual {
+    width: 44px;
+    height: 56px;
+  }
+  .design-option-visual svg {
+    width: 34px;
+    height: 48px;
+  }
 }
 .brand .nasjIcon {
   width: 92px;

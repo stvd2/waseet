@@ -1,15 +1,21 @@
 import { catalog, photoCounts } from "./inventory.js";
 import { policies } from "./policies.js";
 import { restoreStore } from "./storage.js";
-import { applyAdmin, isVisible, loadAdmin } from "./admin.js";
 const media = {
   logo: "/brand/nasj.png",
   cover: "/catalog/p45.avif",
   hero: "/videos/waseet-hero.mp4",
 };
+const ALLOWED_SAMPLE_DESIGN_TYPES = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["image/avif", "avif"],
+  ["application/pdf", "pdf"],
+]);
 
 /** Create one store session. Unmounting must also detach browser event handlers. */
-export function mountStore(root, collection) {
+export function mountStore(root, collection, storeData = null) {
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (type, callback, capture = false) =>
@@ -158,7 +164,12 @@ export function mountStore(root, collection) {
     "لمسة جمال",
     "دار الأزياء",
   ];
-  const departments = [10, 7, 11, 2, 4, 5, 3, 9, 0, 1, 6, 8],
+  const suppliedCategories = Array.isArray(storeData?.categories) ? storeData.categories : null;
+  const visibleCategoryIds = new Set(suppliedCategories ? suppliedCategories.map(item => item.id) : cats.map((_, i) => i));
+  suppliedCategories?.forEach(item => { cats[item.id] = item.name; });
+  const departments = [10, 7, 11, 2, 4, 5, 3, 9, 0, 1, 6, 8]
+      .filter(id => visibleCategoryIds.has(id))
+      .concat((suppliedCategories || []).map(item => item.id).filter(id => id >= 12)),
     rep = [4, 0, 54, 2, 3, 5, 6, 51, 8, 9, 48, 45],
     pastels = [
       "#f0effa",
@@ -223,20 +234,40 @@ export function mountStore(root, collection) {
     counts.push(1);
     return id;
   });
-  const admin = loadAdmin();
-  const extraIDs = applyAdmin(records, cats, admin, records.length);
-  extraIDs.forEach(id => { counts.push(1); localPics[id] = records[id].adminImage || ""; });
+  const suppliedProducts = Array.isArray(storeData?.products) ? storeData.products : null;
+  if (suppliedProducts) {
+    const visibleIds = new Set(suppliedProducts.map(item => Number(item.id)));
+    records.forEach(record => { if (record) record.visible = visibleIds.has(record.id); });
+    suppliedProducts.forEach(item => {
+      const id = Number(item.id);
+      const row = {
+        id, brand: item.brand || "نَسْج", title: item.title || item.name || "", price: Number(item.price),
+        before: Number(item.compareAtPrice ?? item.before ?? item.price), cat: Number(item.categoryId ?? item.cat),
+        path: item.path || item.image || "", keys: item.searchKeywords || item.keys || "", seller: item.seller || item.brand || "نَسْج",
+        origin: item.origin || (id >= 45 ? "نَسْج" : ""), off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
+        count: Number(item.reviewCount ?? item.reviews ?? item.count ?? 0), used: item.condition === "مستعمل" || item.used === true,
+        imageUrls: Array.isArray(item.imageUrls) ? item.imageUrls : item.image ? [item.image] : [], visible: true,
+      };
+      records[id] = row;
+      counts[id] = Math.max(1, row.imageUrls.length);
+      if (id >= 45 && !nasjIDs.includes(id)) nasjIDs.push(id);
+    });
+    (suppliedCategories || []).filter(item => item.id >= 12).forEach(item => {
+      if (!rep[item.id]) rep[item.id] = suppliedProducts.find(product => Number(product.categoryId ?? product.cat) === item.id)?.id ?? 0;
+    });
+  }
+  const available = p => Boolean(p && p.visible !== false && visibleCategoryIds.has(p.cat));
   const oldPrice = p => (p.off ? "<del>" + money(p.before) + " ر.س</del>" : "");
   const R = id => records[+id];
   const photo = (id, k = 1) =>
-    records[+id]?.adminImage ? records[+id].adminImage :
-    k === 1 || k === "thumbnail" || Number(id) >= 40
+    R(id)?.imageUrls?.[k === "thumbnail" ? 0 : Math.max(0, Number(k) - 1)] ||
+    (k === 1 || k === "thumbnail" || Number(id) >= 40
       ? localPics[id]
       : "https://cdn.dummyjson.com/product-images/" +
         R(id).path.replaceAll("'", "%27") +
         "/" +
         k +
-        ".webp";
+        ".webp");
   const img = (id, k = 1, late = false) =>
     `<img ${late ? 'loading="lazy"' : ""} data-product="${id}" src="${photo(id, k)}" alt="${esc(R(id).title)}" decoding="async">`;
   const stateKey = "waseet.store.v1";
@@ -294,14 +325,14 @@ export function mountStore(root, collection) {
       `<div class="mast"><div class="wrap row">${brand(true)}
  ${btn("city", ico("pin") + "<span>" + esc(db.city) + "</span>" + ico("down"), "loc")}
  <form class="search grow" id="search">
- <select aria-label="قسم البحث" id="scope"><option value="-1">الكل</option>${cats.map((a, i) => '<option value="' + i + '" ' + (scope === i ? "selected" : "") + ">" + a + "</option>").join("")}</select>
+ <select aria-label="قسم البحث" id="scope"><option value="-1">الكل</option>${cats.map((a, i) => visibleCategoryIds.has(i) ? '<option value="' + i + '" ' + (scope === i ? "selected" : "") + ">" + a + "</option>" : "").join("")}</select>
  <input aria-label="بحث المنتجات" name="query" role="combobox" aria-controls="choices" aria-expanded="false" aria-autocomplete="list" maxlength="90" placeholder="ابحث عن منتج أو متجر أو بلد المنشأ" value="${esc(q)}" autocomplete="off" type="search"><button aria-label="بحث">${ico("search")}</button><div class="suggest" id="choices" role="listbox" aria-label="اقتراحات البحث"></div></form>
  ${btn("account", ico("user") + "<span>حسابي</span>", "tool acct", "حسابي")}
  
  ${btn("fav", ico("heart") + (fav ? '<i class="badge">' + fav + "</i>" : ""), "tool", "المفضلة")}
  ${btn("cart", ico("bag") + (count() ? '<b class="badge">' + count() + "</b>" : ""), "tool", "سلة التسوق")}
  </div></div>
- <div class="navbar"><nav class="wrap nav">${btn("cats", ico("grid") + "كل الأقسام" + ico("down").replace("<svg ", '<svg class="tiny" '))}<i></i>${pills.map(([k, t]) => btn(k, k === "sample" ? sampleShirt + t : t, (k === "sample" ? "sampleEntry " : "") + (k === "deals" ? "sale " : "") + (k === view || k === "cat:" + cat ? "active" : ""))).join("")}${btn("sell", ico("shop") + "بع على نَسْج", "sell")}</nav></div>`;
+ <div class="navbar"><nav class="wrap nav">${btn("cats", ico("grid") + "كل الأقسام" + ico("down").replace("<svg ", '<svg class="tiny" '))}<i></i>${pills.filter(([k]) => !k.startsWith("cat:") || visibleCategoryIds.has(Number(k.slice(4)))).map(([k, t]) => btn(k, k === "sample" ? sampleShirt + t : t, (k === "sample" ? "sampleEntry " : "") + (k === "deals" ? "sale " : "") + (k === view || k === "cat:" + cat ? "active" : ""))).join("")}${btn("sell", ico("shop") + "بع على نَسْج", "sell")}</nav></div>`;
     syncLogo();
     $("#mobile").innerHTML = [
       ["home", "home", "الرئيسية"],
@@ -339,6 +370,7 @@ export function mountStore(root, collection) {
   }
   function card(id, late = false) {
     const p = R(id);
+    if (!available(p)) return "";
     return `<article class="card" data-do="product:${id}"><div class="visual${id >= 45 ? " nasjpic" : id >= 40 ? " editorialpic" : ""}">${img(id, 1, late)}${heart(id)}${btn("quick:" + id, ico("plus"), "add", "أضف للسلة")}${btn("peek:" + id, "نظرة سريعة", "peek")}</div>
  <div class="detail"><div class="labelrow">${p.brand}${p.origin ? " · " + p.origin : ""}${p.used ? " · مستعمل" : ""}</div><h3><button data-do="product:${id}">${p.title}</button></h3><div class="amount">${price(p.price)}${oldPrice(p)}</div></div></article>`;
   }
@@ -346,7 +378,7 @@ export function mountStore(root, collection) {
     '<div class="grid ' +
     (home ? "homeGrid" : "") +
     '">' +
-    ids.map((i, j) => card(i, late || j > 7)).join("") +
+    ids.filter(i => available(R(i))).map((i, j) => card(i, late || j > 7)).join("") +
     "</div>";
   const rail = (t, ids, a) =>
     `<section class="block"><div class="head"><h2>${t}</h2>${btn(a, "عرض الكل", "more")}</div>${grid(ids.slice(0, 4))}</section>`;
@@ -392,8 +424,7 @@ export function mountStore(root, collection) {
   }
   function filtered() {
     let list = records.filter(
-      p =>
-        isVisible(p, admin) &&
+      p => available(p) &&
         (cat === -1 || p.cat === cat) &&
         (!q || matches(p, q)) &&
         (!onlyNew || !p.used) &&
@@ -405,7 +436,7 @@ export function mountStore(root, collection) {
       view === "nasj"
         ? nasjIDs
         : view === "all"
-          ? [...extraIDs, ...nasjIDs, ...catalog.map((_, i) => i)]
+          ? [...nasjIDs, ...catalog.map((_, i) => i)]
           : view === "fav"
             ? db.fav
             : view === "history"
@@ -485,8 +516,7 @@ export function mountStore(root, collection) {
         .join("") +
       "</select>";
     const allowed = records.filter(
-      p =>
-        isVisible(p, admin) &&
+      p => available(p) &&
         (cat === -1 || p.cat === cat) &&
         (!q || matches(p, q)) &&
         (view !== "winter" || winterIDs.includes(p.id)) &&
@@ -496,7 +526,7 @@ export function mountStore(root, collection) {
       opts = [...new Set(allowed.flatMap(sizes))];
     return `<div class="wrap browse"><div class="crumb">${btn("home", "الرئيسية")} / ${title}</div><div class="pair"><h1>${title}</h1><span class="muted">${ids.length} منتج</span></div>
  <div class="filters">
- ${select("category", "القسم", [[-1, "جميع الأقسام"], ...cats.map((a, i) => [i, a]).filter(([i]) => (view === "nasj" ? [11, 10, 7, 2].includes(i) : view === "winter" ? [10, 7].includes(i) : true))], cat)}
+ ${select("category", "القسم", [[-1, "جميع الأقسام"], ...cats.map((a, i) => [i, a]).filter(([i]) => visibleCategoryIds.has(i) && (view === "nasj" ? [11, 10, 7, 2].includes(i) || i >= 12 : view === "winter" ? [10, 7].includes(i) : true))], cat)}
  ${select("label", "المتجر أو الماركة", [["", "المتجر أو الماركة"], ...brands.map(b => [b, b])], brandChoice)}
  ${select("budget", "السعر", [[Infinity, "السعر"], ...[100, 250, 500, 1000, 2000].map(b => [b, "حتى " + b + " ر.س"])], priceRange)}
  ${opts.length ? select("fit", "المقاس", [["", "المقاس"], ...opts.map(t => [t, t])], sizeChoice) : ""}
@@ -569,7 +599,7 @@ export function mountStore(root, collection) {
             ? ["36", "37", "38", "39", "40"]
             : ["40", "41", "42", "43", "44", "45"]
           : [7, 10].includes(p.cat)
-            ? ["S", "M", "L", "XL"]
+          ? ["XS", "S", "M", "L", "XL", "2XL", "3XL"]
             : [];
   function stepper(key, n) {
     return (
@@ -634,7 +664,7 @@ export function mountStore(root, collection) {
     if (detailId === null) previousY = window.scrollY;
     detailId = p.id;
     const others = records
-      .filter(b => b.id !== p.id)
+      .filter(b => available(b) && b.id !== p.id)
       .sort(
         (a, b) =>
           (b.cat === p.cat) - (a.cat === p.cat) ||
@@ -664,6 +694,7 @@ export function mountStore(root, collection) {
     window.scrollTo(0, 0);
   }
   function product(id) {
+    if (!available(R(id))) return toast("هذا المنتج غير متاح حاليًا");
     details(id, false);
   }
   function add(id, size, n = 1) {
@@ -877,7 +908,7 @@ export function mountStore(root, collection) {
     dialog(
       "بع على نَسْج",
       `<form class="stack form" id="sell"><div class="notice">احفظ مسودة منتج على جهازك لمعاينة رسوم البيع. المسودة لا تظهر للآخرين.</div><label>اسم المنتج<input name="title" maxlength="70" class="field" required></label>
- <div class="between"><label>القسم<select name="category">${cats.map(n => "<option>" + n + "</option>").join("")}</select></label><label>الحالة<select name="state"><option>جديد</option><option>مستعمل</option></select></label></div>
+ <div class="between"><label>القسم<select name="category">${cats.map((n, i) => visibleCategoryIds.has(i) ? "<option>" + n + "</option>" : "").join("")}</select></label><label>الحالة<select name="state"><option>جديد</option><option>مستعمل</option></select></label></div>
  <label>الوصف وأي عيوب<textarea name="details" class="field" required maxlength="600"></textarea></label>
  <div class="between"><label>السعر بالريال<input type="number" min="1" max="999999" required step=".01" name="price" class="field" id="asking"></label><label>وزن الطرد بالكيلو<input type="number" name="kg" min="0.01" step=".01" required class="field"></label></div>
  <label>مدينة الاستلام<select name="city">${cityOptions()}</select></label>
@@ -904,14 +935,51 @@ export function mountStore(root, collection) {
   let garment = null,
     language = "ar",
     sampleSize = "",
-    sampleNotes = "";
+    sampleDescription = "",
+    sampleNotes = "",
+    sampleName = "",
+    samplePhone = "",
+    sampleCity = "الرياض",
+    sampleAiEnabled = false;
+  const DESIGN_OPTION_GROUPS = {
+    silhouette: { title: ["القَصّة/الشكل العام", "Silhouette"], items: [["قصة A-line", "قصة حرف A", "A-line"], ["مستقيم", "مستقيم", "Straight"], ["حورية البحر", "حورية البحر", "Mermaid"], ["قصة إمبراطورية", "قصة إمبراطورية", "Empire waist"], ["لفّ", "قصة لفّ", "Wrap"], ["واسع", "واسع/مريح", "Relaxed"], ["غير متماثل", "غير متماثل", "Asymmetric"], ["قفطان", "قفطان", "Kaftan"]] },
+    neckline: { title: ["الرقبة/الياقة", "Neckline"], items: [["دائري", "دائري", "Round"], ["V", "شكل V", "V-neck"], ["مربع", "مربع", "Square"], ["قارب", "قارب", "Boat"], ["قلب", "قلب", "Sweetheart"], ["مرتفع", "مرتفع", "High"], ["كتف مكشوف", "كتف مكشوف", "Off-shoulder"], ["هالتر", "هالتر", "Halter"]] },
+    sleeves: { title: ["الأكمام", "Sleeves"], items: [["دون أكمام", "دون أكمام", "Sleeveless"], ["قصير", "قصير", "Short"], ["طويل", "طويل", "Long"], ["منفوخ", "منفوخ", "Puff"], ["جرس", "جرس", "Bell"], ["واسع من الأسفل", "واسع من الأسفل", "Flared"], ["كاب", "كاب", "Cape"], ["كتف واحد", "كتف واحد", "One shoulder"]] },
+    construction: { title: ["التشكيل والتفاصيل الإنشائية", "Construction details"], items: [["كسرات", "كسرات", "Pleats"], ["تجميع/زمّ", "تجميع أو زمّ", "Gathers"], ["بنس لتشكيل القوام", "بنس", "Darts"], ["درابيه/ثنيات ناعمة", "درابيه/ثنيات ناعمة", "Draping/cowl"], ["كشكشة", "كشكشة", "Ruffles"], ["شق", "شق جانبي أو خلفي", "Slit"], ["حزام", "حزام", "Belt"], ["جيوب", "جيوب", "Pockets"]] },
+    closure: { title: ["الإغلاق والإكسسوارات الإنشائية", "Closures"], items: [["سحّاب مخفي", "سحّاب مخفي", "Invisible zipper"], ["سحّاب حلزوني", "سحّاب حلزوني/نايلون", "Coil zipper"], ["سحّاب معدني", "سحّاب معدني", "Metal zipper"], ["أزرار أمامية", "أزرار أمامية", "Front buttons"], ["كبّاسات", "كبّاسات", "Snaps"], ["خطاف وعروة", "خطاف وعروة", "Hook and eye"], ["رباط/كورسيه", "رباط/كورسيه", "Lacing"], ["حزام ربط", "حزام ربط", "Tie belt"]] },
+    embellishment: { title: ["الزخرفة والتطريز", "Embellishment"], items: [["تطريز خيطي", "تطريز خيطي", "Thread embroidery"], ["أبليكيه/قصاصات قماش", "أبليكيه/قصاصات قماش", "Appliqué"], ["خرز", "خرز", "Beading"], ["ترتر", "ترتر", "Sequins"], ["لؤلؤ أو أحجار", "لؤلؤ أو أحجار", "Pearls/stones"], ["دانتيل", "دانتيل", "Lace"], ["طباعة/رسوم", "طباعة أو رسوم", "Print/graphic"], ["شرائط أو حواف", "شرائط/حواف", "Ribbons/trims"]] },
+    pattern: { title: ["النقشة والرسوم", "Pattern/print"], items: [["سادة", "سادة", "Solid"], ["زهري", "زهري", "Floral"], ["هندسي", "هندسي", "Geometric"], ["تجريدي", "تجريدي", "Abstract"], ["مخطط", "مخطط", "Stripe"], ["منقط", "منقط", "Polka dot"], ["نقشة تراثية", "نقشة تراثية", "Traditional"], ["نقشة أخرى", "نقشة أخرى", "Other pattern"]] },
+  };
   const optionName = (item, language) => item[language];
+  const silhouetteArt = {
+    "قصة A-line": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي لقصة حرف A"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l3 13 9 29H7l9-29 3-13Z"/><path d="M17 28h14"/></svg>',
+    "مستقيم": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي للقصة المستقيمة"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l5 13 3 29H11l3-29 5-13Z"/><path d="M16 29h16"/></svg>',
+    "حورية البحر": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي لقصة حورية البحر"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l4 14-2 17 11 11H6l11-11-2-17 4-14Z"/><path d="M17 30h14"/></svg>',
+    "قصة إمبراطورية": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي للقصة الإمبراطورية"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l4 13 9 29H6l9-29 4-13Z"/><path d="M14 25h20"/></svg>',
+    "لفّ": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي لقصة اللف"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l4 13 8 29H7l9-29 3-13Z"/><path d="M16 21 32 40M32 21 17 40"/></svg>',
+    "واسع": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي للقصة الواسعة"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l4 13 13 29H2l13-29 4-13Z"/><path d="M13 29h22"/></svg>',
+    "غير متماثل": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي للقصة غير المتماثلة"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l4 13 12 29H4l13-29 2-13Z"/><path d="M14 29h20M7 57h36"/></svg>',
+    "قفطان": '<svg viewBox="0 0 48 64" role="img" aria-label="رسم توضيحي للقفطان"><circle cx="24" cy="8" r="5"/><path d="M19 15h10l11 10-5 7-4-3v28H17V29l-4 3-5-7 11-10Z"/><path d="M24 16v41M18 30h12"/></svg>',
+  };
+  const DESIGN_GUIDE_IMAGES = {
+    silhouette: ["/design-guides/silhouettes.jpg", "أمثلة واقعية للقصّات والشكل العام"],
+    neckline: ["/design-guides/necklines.jpg", "أمثلة واقعية لأشكال الرقبة والياقة"],
+    sleeves: ["/design-guides/sleeves.jpg", "أمثلة واقعية لأنواع الأكمام"],
+    construction: ["/design-guides/construction-closures.jpg", "أمثلة واقعية للتشكيل والتفاصيل الإنشائية"],
+    closure: ["/design-guides/construction-closures.jpg", "أمثلة واقعية للإغلاقات والإكسسوارات الإنشائية"],
+    embellishment: ["/design-guides/embellishment-patterns.jpg", "أمثلة واقعية للزخارف والتطريز"],
+    pattern: ["/design-guides/embellishment-patterns.jpg", "أمثلة واقعية للنقشات والرسوم"],
+  };
   const sampleShirt =
     '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3-6 3 2 5 3-1v11h10V10l3 1 2-5-6-3c0 4-8 4-8 0Z"/></svg>';
   function openSample(id) {
-    garment = garments.some(it => it.id === id) ? id : null;
+    garment = garments.some(it => it.id === id && available(R(it.id))) ? id : null;
     sampleSize = "";
+    sampleDescription = "";
     sampleNotes = "";
+    sampleName = db.name || "";
+    samplePhone = "";
+    sampleCity = db.city || "الرياض";
     sampleStep();
   }
   function sampleStep() {
@@ -926,6 +994,7 @@ export function mountStore(root, collection) {
             productHint: "حدّد قطعة واحدة لطلب عيّنة منها.",
           };
     const cards = garments
+      .filter(item => available(R(item.id)))
       .map(
         item =>
           '<button type="button" data-do="garment:' +
@@ -960,7 +1029,7 @@ export function mountStore(root, collection) {
       '">' +
       cards +
       '</div><div class="pair">' +
-      btn("samples", en ? "My drafts" : "مسودات العينات", "link") +
+      btn("samples", en ? "My requests" : "طلباتي للعينات", "link") +
       '<button type="button" data-do="sampleNext" class="primary" ' +
       (garment === null ? "disabled" : "") +
       ">" +
@@ -969,7 +1038,7 @@ export function mountStore(root, collection) {
     dialog(en ? "Sample request" : "طلب عيّنة", inner, "sampleModal");
   }
   function pickGarment(id) {
-    if (!garments.some(item => item.id === id)) return;
+    if (!garments.some(item => item.id === id && available(R(item.id)))) return;
     if (garment !== id) sampleSize = "";
     garment = id;
     root.querySelectorAll(".sample-v2-product").forEach(b => {
@@ -982,87 +1051,158 @@ export function mountStore(root, collection) {
     const next = $('[data-do="sampleNext"]');
     if (next) next.disabled = false;
   }
+  const designColors = [["أسود", "أسود", "Black", "#171719"], ["أبيض", "أبيض/عاجي", "White/ivory", "#fffdf4"], ["كريمي", "كريمي", "Cream", "#eadfc9"], ["أحمر", "أحمر", "Red", "#c8333d"], ["وردي", "وردي", "Pink", "#e99aa9"], ["أزرق", "أزرق", "Blue", "#3e78b2"], ["أخضر", "أخضر", "Green", "#4c8b68"], ["ذهبي", "ذهبي", "Gold", "#d3a62a"], ["فضي", "فضي", "Silver", "#aeb7bf"], ["بني", "بني/بيج", "Brown/beige", "#987353"], ["موف", "موف", "Mauve", "#92729d"], ["لون آخر", "لون آخر", "Other", "#6b7280"]];
+  function designOptionGroup(key, en) {
+    const group = DESIGN_OPTION_GROUPS[key];
+    const withArt = key === "silhouette";
+    const guide = DESIGN_GUIDE_IMAGES[key];
+    return '<details class="sample-design-group' + (withArt ? ' has-visual-options' : '') + '"><summary>' + esc(group.title[en ? 1 : 0]) + '</summary><figure class="sample-design-guide"><img src="' + guide[0] + '" alt="' + esc(en ? guide[1] : guide[1]) + '" loading="lazy"><figcaption>' + esc(en ? "Real reference examples" : "أمثلة مرجعية واقعية للتوضيح فقط") + '</figcaption></figure><div class="sample-design-options">' + group.items.map(([value, ar, english]) => '<label class="check' + (withArt ? ' design-option-card' : '') + '"><input type="checkbox" name="designOption_' + key + '" value="' + esc(value) + '">' + (withArt ? '<span class="design-option-visual">' + silhouetteArt[value] + '</span>' : '') + '<span>' + esc(en ? english : ar) + '</span></label>').join("") + "</div></details>";
+  }
   function sampleNext() {
     const item = garments.find(it => it.id === garment);
     if (!item) return;
     const en = language === "en",
       p = R(garment),
-      options = sizes(p)
-        .map(
-          v =>
-            "<option " +
-            (v === sampleSize ? "selected" : "") +
-            ">" +
-            v +
-            "</option>"
-        )
-        .join("");
+      options = [...sizes(p), en ? "Custom size / I will send measurements" : "مقاس مخصص / سأرسل القياسات"].map(v => '<option ' + (v === sampleSize ? "selected" : "") + ">" + v + "</option>").join(""),
+      colors = designColors.map(([value, ar, english, hex]) => '<label class="check color-choice"><input type="checkbox" name="designColors" value="' + esc(value) + '"><span class="color-swatch" style="--swatch:' + hex + '" aria-hidden="true"></span><span>' + esc(en ? english : ar) + "</span></label>").join(""),
+      primaryColors = designColors.map(([value, ar, english, hex]) => '<option value="' + esc(value) + '">' + esc(en ? english : ar) + '</option>').join(""),
+      groups = Object.keys(DESIGN_OPTION_GROUPS).map(key => designOptionGroup(key, en)).join("");
     dialog(
       en ? "Sample request" : "طلب عيّنة",
-      '<form id="sampleForm" dir="' +
-        (en ? "ltr" : "rtl") +
-        '" class="stack sample-v2"><h3 class="row"><b>2</b>' +
-        (en ? "Sample details" : "مواصفات العيّنة") +
-        '</h3><div class="row"><div class="miniPic">' +
-        img(garment) +
-        "</div><b>" +
-        optionName(item, language) +
-        "</b></div><label>" +
-        (p.cat === 11
-          ? en
-            ? "Age in years"
-            : "العمر بالسنوات"
-          : en
-            ? "Size"
-            : "المقاس") +
-        '<select required class="field full" name="sampleSize"><option value="">' +
-        (en ? "Select" : "اختر") +
-        "</option>" +
-        options +
-        "</select></label><label>" +
-        (en
-          ? "Fabric, colour or other notes (optional)"
-          : "الخامة واللون وأي ملاحظات إضافية (اختياري)") +
-        '<textarea class="field full" name="sampleNotes" maxlength="400" rows="3">' +
-        esc(sampleNotes) +
-        '</textarea></label><p class="muted">' +
-        (en
-          ? "Saved in this browser only. No request is sent to a factory."
-          : "تُحفظ المسودة في هذا المتصفح فقط، ولن تُرسل إلى المصنع.") +
-        '</p><div class="pair">' +
-        btn("sampleBack", en ? "Back" : "رجوع", "link") +
-        '<button type="submit" class="primary">' +
-        (en ? "Save draft" : "حفظ المسودة") +
-        "</button></div></form>",
+      '<form id="sampleForm" dir="' + (en ? "ltr" : "rtl") + '" class="stack sample-v2"><h3 class="row"><b>2</b>' +
+        (en ? "Sample details & design" : "مواصفات العيّنة والتصميم") +
+        '</h3><div class="row"><div class="miniPic">' + img(garment) + "</div><b>" + optionName(item, language) + "</b></div><label>" +
+        (p.cat === 11 ? (en ? "Age in years" : "العمر بالسنوات") : (en ? "Size" : "المقاس / خيار المقاس")) +
+        '<select required class="field full" name="sampleSize"><option value="">' + (en ? "Select" : "اختر") + "</option>" + options + "</select></label>" +
+        '<label>' + (en ? "Describe the design (at least 10 characters)" : "صفي التصميم والقطعة بالتفصيل (10 أحرف على الأقل)") + '<textarea class="field full" name="designDescription" required minlength="10" maxlength="1500" rows="4" placeholder="' + (en ? "Shape, fit, occasion, length and the details you imagine…" : "القَصّة، المناسبة، الطول، طريقة الاتساع والتفاصيل التي تتخيلينها…") + '">' + esc(sampleDescription) + '</textarea></label>' +
+        '<label>' + (en ? "Fabric type" : "نوع القماش / الخامة الأساسية") + '<select class="field full" name="designFabric"><option value="">' + (en ? "Choose or leave for designer" : "اختاري نوع القماش أو اتركيه للمصمم") + '</option>' +
+        [["شيفون", "شيفون", "Chiffon"], ["ساتان", "ساتان", "Satin"], ["كريب", "كريب", "Crepe"], ["حرير", "حرير", "Silk"], ["تول", "تول", "Tulle"], ["دانتيل", "دانتيل", "Lace"], ["أورغانزا", "أورغانزا", "Organza"], ["مخمل", "مخمل", "Velvet"], ["جيرسيه", "جيرسيه", "Jersey"], ["تفتا", "تفتا", "Taffeta"], ["بروكار", "بروكار", "Brocade"], ["بوبلين", "بوبلين", "Poplin"], ["قطن", "قطن", "Cotton"], ["كتان", "كتان", "Linen"], ["دنيم", "دنيم", "Denim"], ["مزيج/غير متأكد", "مزيج أو غير متأكدة", "Blend / not sure"], ["أخرى", "خامة أخرى", "Other"]].map(([value, ar, english]) => '<option value="' + esc(value) + '">' + esc(en ? english : ar) + "</option>").join("") + '</select></label>' +
+        '<label>' + (en ? "Other fabric or material notes" : "خامة أخرى أو تفاصيل المادة (اختياري)") + '<input class="field full" name="designFabricOther" maxlength="120"></label>' +
+        '<fieldset class="sample-design-fieldset"><legend>' + (en ? "Color choices" : "ألوان التصميم") + '</legend><label>' + (en ? "Primary color for this product" : "اللون الأساسي للمنتج") + '<select class="field full" name="designPrimaryColor"><option value="">' + (en ? "Choose the main color" : "اختاري اللون الأساسي") + '</option>' + primaryColors + '</select></label><div class="sample-design-options sample-design-colors">' + colors + '</div><div class="sample-custom-color"><label class="check"><input type="checkbox" name="designCustomColorEnabled"><span>' + (en ? "Use a custom color" : "استخدام لون مخصص") + '</span></label><label class="custom-color-picker"><span>' + (en ? "Choose the color" : "اختاري اللون") + '</span><input type="color" name="designCustomColor" value="#8b7355" aria-label="' + (en ? "Custom color" : "لون مخصص") + '"></label><output id="sampleColorHex">#8B7355</output></div><div id="sampleColorSummary" class="sample-color-summary" role="status">' + (en ? "Selected colors will appear here." : "ستظهر الألوان المختارة هنا.") + '</div></fieldset>' +
+        '<label>' + (en ? "Extra shades or color placement" : "درجات إضافية أو مواضع الألوان") + '<input class="field full" name="designColorOther" maxlength="120" placeholder="' + (en ? "e.g. gold embroidery on navy" : "مثال: تطريز ذهبي على كحلي") + '"></label>' +
+        '<label>' + (en ? "Color notes (optional)" : "ملاحظات الألوان (اختياري)") + '<textarea class="field full" name="designColorNotes" maxlength="400" rows="3" placeholder="' + (en ? "Describe the exact shades, contrast, order, or where each color should appear…" : "اكتبي الدرجات الدقيقة، التباين، ترتيب الألوان، أو مكان ظهور كل لون…") + '"></textarea></label>' +
+        '<div class="sample-design-groups"><h4>' + (en ? "Design features (optional)" : "خصائص التصميم (اختياري)") + "</h4>" + groups + "</div>" +
+        '<label>' + (en ? "Reference design file (optional, private to Nasj administration)" : "إرفاق رسم أو صورة مرجعية (اختياري، خاص بإدارة نَسْج)") + '<input class="field full" type="file" name="designFile" accept="image/jpeg,image/png,image/webp,image/avif,application/pdf"><small class="muted">' + (en ? "JPG, PNG, WebP, AVIF or PDF · maximum 6 MB. The file is stored privately and is not sent to AI." : "JPG أو PNG أو WebP أو AVIF أو PDF · حتى 6 ميغابايت. يُحفظ الملف بشكل خاص ولا يُرسل إلى الذكاء الاصطناعي.") + "</small></label>" +
+        '<div class="sample-design-ai"><button type="button" id="sampleAiButton" data-do="sampleAi" class="secondary" disabled>' + (en ? "Prepare designer brief with AI" : "إعداد موجز للمصمم بالذكاء الاصطناعي") + '</button><p id="sampleAIStatus" class="muted">' + (en ? "AI is optional and only receives design text/options, never the file or contact details." : "الميزة اختيارية؛ يصل للذكاء الاصطناعي وصف التصميم وخياراته فقط، ولا يصل المرفق أو بيانات التواصل.") + '</p><textarea id="sampleAIBrief" name="aiBrief" class="field full" rows="3" maxlength="1200" readonly aria-label="' + (en ? "AI designer brief" : "موجز التصميم المساعد") + '"></textarea><small class="muted">' + (en ? "A design aid, not a guarantee of fabric or production results." : "موجز مساعد للمصمم، وليس ضمانًا لتطابق الخامة أو التنفيذ.") + "</small></div>" +
+        '<label>' + (en ? "Additional notes (optional)" : "ملاحظات إضافية (اختياري)") + '<textarea class="field full" name="sampleNotes" maxlength="400" rows="3">' + esc(sampleNotes) + "</textarea></label>" +
+        '<label>' + (en ? "Your name" : "الاسم") + '<input class="field full" name="customerName" required minlength="2" maxlength="120" autocomplete="name" value="' + esc(sampleName) + '"></label><label>' +
+        (en ? "Mobile number" : "رقم التواصل") + '<input class="field full" name="customerPhone" type="tel" inputmode="tel" required maxlength="24" autocomplete="tel" placeholder="05xxxxxxxx" value="' + esc(samplePhone) + '"></label><label>' +
+        (en ? "City" : "المدينة") + '<input class="field full" name="customerCity" required minlength="2" maxlength="120" autocomplete="address-level2" value="' + esc(sampleCity) + '"></label>' +
+        '<p class="muted">' + (en ? "Your request and private reference will be sent to Nasj administration." : "سيصل طلبك ومرفقك الخاص إلى إدارة نَسْج للتواصل معك بشأن العينة.") + '</p><div class="pair">' +
+        btn("sampleBack", en ? "Back" : "رجوع", "link") + '<button type="submit" class="primary">' + (en ? "Send request" : "إرسال الطلب") + "</button></div></form>",
       "sampleModal sampleDetails"
     );
+    sampleAiEnabled = false;
+    void refreshSampleAiStatus();
   }
-  function saveSample(data) {
+  async function refreshSampleAiStatus() {
+    const button = $("#sampleAiButton");
+    if (!button) return;
+    try {
+      const response = await fetch("/api/design-ai/status", { credentials: "same-origin" });
+      const result = await response.json().catch(() => ({}));
+      sampleAiEnabled = Boolean(response.ok && result.enabled);
+    } catch { sampleAiEnabled = false; }
+    const current = $("#sampleAiButton");
+    if (current) current.disabled = !sampleAiEnabled;
+    const status = $("#sampleAIStatus");
+    if (status && !sampleAiEnabled) status.textContent = language === "en"
+      ? "AI brief service is not configured yet; you can still send your design to the designer."
+      : "خدمة إعداد الموجز غير مفعّلة بعد؛ يمكنك إرسال التصميم للمصمم مباشرة.";
+  }
+  function selectedDesignOptions(data) {
+    return Object.fromEntries(Object.keys(DESIGN_OPTION_GROUPS).map(key => [key, data.getAll("designOption_" + key).map(value => String(value))]));
+  }
+  function selectedDesignColor(data) {
+    const custom = data.get("designCustomColorEnabled") ? String(data.get("designCustomColor") || "").trim().toUpperCase() : "";
+    return [...data.getAll("designColors").map(value => String(value)), custom ? "لون مخصص " + custom : "", String(data.get("designColorOther") || "").trim(), String(data.get("designColorNotes") || "").trim()].filter(Boolean).join("، ").slice(0, 240);
+  }
+  function syncSampleColorSummary(form) {
+    const summary = form?.querySelector("#sampleColorSummary"), hex = form?.querySelector("#sampleColorHex"), custom = form?.elements?.designCustomColor;
+    if (!summary) return;
+    const selected = [...form.querySelectorAll('input[name="designColors"]:checked')].map(input => input.value);
+    const customValue = form.elements?.designCustomColorEnabled?.checked ? custom?.value?.toUpperCase() || "" : "";
+    if (hex) hex.textContent = customValue;
+    summary.innerHTML = selected.length || customValue
+      ? [...selected.map(value => '<span class="sample-color-pill"><i class="color-swatch" style="--swatch:' + (designColors.find(item => item[0] === value)?.[3] || "#6b7280") + '"></i>' + esc(value) + '</span>'), customValue ? '<span class="sample-color-pill"><i class="color-swatch" style="--swatch:' + customValue + '"></i>لون مخصص ' + esc(customValue) + '</span>' : ""].join("")
+      : (language === "en" ? "Selected colors will appear here." : "ستظهر الألوان المختارة هنا.");
+  }
+  async function generateSampleBrief() {
+    const form = $("#sampleForm"), button = $("#sampleAiButton");
+    if (!form || !button || !sampleAiEnabled) return;
+    const data = new FormData(form), designDescription = String(data.get("designDescription") || "").trim();
+    if (designDescription.length < 10) return toast(language === "en" ? "Describe the design first." : "اكتبي وصف التصميم أولًا.");
+    button.disabled = true;
+    button.textContent = language === "en" ? "Preparing…" : "جارٍ إعداد الموجز…";
+    try {
+      const response = await fetch("/api/design-ai/brief", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: garment, designDescription, designColor: selectedDesignColor(data), designFabric: String(data.get("designFabricOther") || data.get("designFabric") || "").trim(), designOptions: selectedDesignOptions(data) }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || (language === "en" ? "AI brief is unavailable." : "الموجز الذكي غير متاح الآن."));
+      const brief = $("#sampleAIBrief");
+      if (brief) brief.value = result.brief || "";
+      toast(language === "en" ? "Designer brief prepared." : "تم إعداد موجز التصميم.");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : (language === "en" ? "AI brief is unavailable." : "الموجز الذكي غير متاح الآن."));
+    } finally {
+      const current = $("#sampleAiButton");
+      if (current) { current.disabled = !sampleAiEnabled; current.textContent = language === "en" ? "Prepare designer brief with AI" : "إعداد موجز للمصمم بالذكاء الاصطناعي"; }
+    }
+  }
+  async function saveSample(data) {
     const s = data.get("sampleSize");
-    if (!garments.some(g => g.id === garment) || !sizes(R(garment)).includes(s))
-      return;
-    const drafts = db.samples || [];
-    db.samples = [
-      {
-        id: garment,
-        size: s,
-        notes: String(data.get("sampleNotes") || "")
-          .trim()
-          .slice(0, 400),
-      },
-      ...drafts,
-    ];
-    save();
-    sampleList();
+    const allowedSizes = [...sizes(R(garment)), language === "en" ? "Custom size / I will send measurements" : "مقاس مخصص / سأرسل القياسات"];
+    if (!garments.some(g => g.id === garment) || !allowedSizes.includes(s)) return;
+    const customerName = String(data.get("customerName") || "").trim().slice(0, 120),
+      customerPhone = String(data.get("customerPhone") || "").trim().slice(0, 24),
+      customerCity = String(data.get("customerCity") || "").trim().slice(0, 120),
+      notes = String(data.get("sampleNotes") || "").trim().slice(0, 400),
+      designDescription = String(data.get("designDescription") || "").trim().slice(0, 1500),
+      designFabric = String(data.get("designFabricOther") || data.get("designFabric") || "").trim().slice(0, 120),
+      aiBrief = String(data.get("aiBrief") || "").trim().slice(0, 1200),
+      file = data.get("designFile");
+    if (customerName.length < 2 || customerCity.length < 2 || !customerPhone) return toast(language === "en" ? "Add your name, a valid phone number and city." : "أدخلي الاسم ورقم التواصل والمدينة.");
+    if (designDescription.length < 10) return toast(language === "en" ? "Describe the design in at least 10 characters." : "اكتبي وصفًا للتصميم لا يقل عن 10 أحرف.");
+    if (file && typeof file === "object" && Number(file.size) > 0 && (Number(file.size) > 6 * 1024 * 1024 || ![...ALLOWED_SAMPLE_DESIGN_TYPES.keys()].includes(file.type))) {
+      return toast(language === "en" ? "Use JPG, PNG, WebP, AVIF or PDF up to 6 MB." : "اختاري JPG أو PNG أو WebP أو AVIF أو PDF بحجم حتى 6 ميغابايت.");
+    }
+    const button = $('#sampleForm button[type="submit"]');
+    if (button) { button.disabled = true; button.textContent = language === "en" ? "Sending…" : "جارٍ إرسال الطلب…"; }
+    try {
+      let designUploadToken;
+      let designFileName;
+      if (file && typeof file === "object" && Number(file.size) > 0) {
+        const upload = await fetch("/api/sample-designs", { method: "POST", credentials: "same-origin", headers: { "Content-Type": file.type }, body: file });
+        const uploaded = await upload.json().catch(() => ({}));
+        if (!upload.ok) throw new Error(uploaded.error || (language === "en" ? "Could not upload the design file." : "تعذر رفع مرفق التصميم."));
+        designUploadToken = uploaded.uploadToken;
+        designFileName = String(file.name || "design").slice(0, 240);
+      }
+      const response = await fetch("/api/sample-requests", {
+        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: garment, size: s, notes, designDescription, designColor: selectedDesignColor(data), designPrimaryColor: String(data.get("designPrimaryColor") || "").trim().slice(0, 80), designFabric, designOptions: selectedDesignOptions(data), aiBrief, designUploadToken, designFileName, customerName, customerPhone, customerCity }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || (language === "en" ? "Could not send the sample request." : "تعذر إرسال طلب العينة."));
+      db.samples = [{ id: garment, size: s, notes }, ...(db.samples || [])];
+      save();
+      toast(language === "en" ? "Sample request sent to Nasj." : "تم إرسال طلب العينة إلى إدارة نَسْج.");
+      sampleList();
+    } catch (error) {
+      if (button) { button.disabled = false; button.textContent = language === "en" ? "Send request" : "إرسال الطلب"; }
+      toast(error instanceof Error ? error.message : (language === "en" ? "Could not send the sample request." : "تعذر إرسال طلب العينة."));
+    }
   }
   function sampleList() {
     const en = language === "en";
     dialog(
-      en ? "My sample drafts" : "مسودات العينات",
+      en ? "My sample requests" : "طلباتي للعينات",
       '<div class="stack"><p class="muted">' +
         (en
-          ? "Local drafts only. No samples have been ordered."
-          : "مسودات محلية فقط. لم تُرسل أي طلبات إلى المصانع.") +
+          ? "These are sample requests submitted from this browser."
+          : "سجل محلي للطلبات التي أُرسلت من هذا الجهاز.") +
         "</p>" +
         ((db.samples || [])
           .map(
@@ -1157,13 +1297,12 @@ export function mountStore(root, collection) {
         dialog(
           "جميع الأقسام",
           btn("all", "كل المنتجات" + ico("grid"), "option") +
-            [...departments, ...cats.map((_, i) => i).filter(i => i >= 12)]
-              .filter(i => !admin.hiddenCats.includes(i))
+            departments
               .map(i =>
                 btn(
                   "cat:" + i,
                   '<span class="row"><span class="miniPic">' +
-                    img(rep[i] ?? extraIDs.find(id => records[id].cat === i) ?? 0) +
+                    img(rep[i]) +
                     "</span>" +
                     cats[i] +
                     "</span>" +
@@ -1320,9 +1459,13 @@ export function mountStore(root, collection) {
       case "sampleNext":
         sampleNext();
         break;
+      case "sampleAi":
+        void generateSampleBrief();
+        break;
       case "sampleBack":
-        sampleSize = $("#sampleForm select").value;
-        sampleNotes = $("#sampleForm textarea").value;
+        sampleSize = $('#sampleForm select[name="sampleSize"]').value;
+        sampleDescription = $('#sampleForm [name="designDescription"]').value;
+        sampleNotes = $('#sampleForm [name="sampleNotes"]').value;
         sampleStep();
         break;
       case "samples":
@@ -1361,6 +1504,7 @@ export function mountStore(root, collection) {
   });
   listen("input", e => {
     let v = e.target.value;
+    if (e.target.closest("#sampleForm") && (e.target.name === "designCustomColor" || e.target.name === "designColorOther")) syncSampleColorSummary(e.target.closest("#sampleForm"));
     if (e.target.name === "query") suggest(v);
     if (e.target.id === "asking")
       $("#fees").textContent =
@@ -1372,6 +1516,10 @@ export function mountStore(root, collection) {
   });
   listen("change", e => {
     let t = e.target;
+    if (t.closest("#sampleForm") && (t.name === "designColors" || t.name === "designCustomColor" || t.name === "designCustomColorEnabled" || t.name === "designColorOther")) {
+      syncSampleColorSummary(t.closest("#sampleForm"));
+      return;
+    }
     if (t.id === "protection") {
       $("#breakdown").innerHTML = summary(totals(db.cart, t.checked));
       return;
@@ -1405,8 +1553,7 @@ export function mountStore(root, collection) {
         break;
       }
       case "sampleForm":
-        saveSample(data);
-        break;
+        return saveSample(data);
       case "tracking": {
         const ref = String(data.get("reference"))
           .trim()
@@ -1455,7 +1602,7 @@ export function mountStore(root, collection) {
     closeSuggestions();
     if (!v.trim()) return;
     const ids = records
-      .filter(p => (scope === -1 || p.cat === scope) && matches(p, v))
+      .filter(p => available(p) && (scope === -1 || p.cat === scope) && matches(p, v))
       .sort((a, b) => Number(!!b.origin) - Number(!!a.origin))
       .slice(0, 5);
     $(".suggest").innerHTML =

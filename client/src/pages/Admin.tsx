@@ -1,123 +1,218 @@
-import { useMemo, useState } from "react";
-import { products } from "@/lib/catalog";
-// @ts-expect-error plain JS inventory shared with the storefront
-import { catalog } from "@/storefront/inventory.js";
-// @ts-expect-error plain JS module shared with the storefront
-import { loadAdmin, saveAdmin } from "@/storefront/admin.js";
+import { FormEvent, useCallback, useEffect, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
-const BASE_CATS = ["إلكترونيات","الجوالات","الأحذية","العطور","الحقائب","الساعات","المنزل","أزياء رجالية","الرياضة","الجمال","أزياء نسائية","ملابس أطفال"];
-
-type Admin = {
-  hiddenCats: number[];
-  extraCats: string[];
-  overrides: Record<string, { title?: string; price?: number; before?: number; image?: string; hidden?: boolean }>;
-  extraProducts: { title: string; brand: string; price: number; before: number; cat: number; image: string; hidden?: boolean }[];
+type Category = { id: number; name: string; visible: boolean; sortOrder: number };
+type Product = {
+  id: number; categoryId: number; title: string; brand: string; seller: string;
+  price: number; compareAtPrice: number | null; imageUrls: string[]; visible: boolean;
+  searchKeywords: string; origin: string;
 };
+type SampleStatus = "new" | "contacted" | "fulfilled" | "cancelled";
+type SampleRequest = {
+  id: number; productId: number; productName: string; productImage: string; size: string; notes: string;
+  designDescription?: string; designColor?: string; designPrimaryColor?: string; designFabric?: string; designOptions?: Record<string, string[]> | null;
+  aiBrief?: string; designFileUrl?: string | null; designFileName?: string | null; designFileMime?: string | null;
+  customerName: string; customerPhone: string; customerCity: string; status: SampleStatus; createdAt: string;
+};
+const designOptionLabels: Record<string, string> = {
+  silhouette: "القَصّة", neckline: "الياقة", sleeves: "الأكمام", construction: "التشكيل والتفاصيل",
+  closure: "الإغلاق", embellishment: "الزخرفة والتطريز", pattern: "النقشة والرسوم",
+};
+type NewProduct = { title: string; categoryId: string; price: string; compareAtPrice: string; imageUrl: string; searchKeywords: string };
+type ProductDraft = { title?: string; price?: number | string; compareAtPrice?: number | string | null; imageUrl?: string };
 
-const baseProducts = [
-  ...catalog.map((entry: unknown[], id: number) => ({ id, title: String(entry[2]), price: Number(entry[3]), before: Number(entry[4]), cat: Number(entry[5]) })),
-  ...products.map((p, i) => ({ id: 45 + i, title: p.name, price: p.price, before: p.was ?? p.price, cat: [11,11,10,10,10,10,7,2,2,2][i] })),
-];
+async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, { credentials: "include", ...init });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "تعذر تنفيذ الطلب");
+  return data as T;
+}
+const inputClass = "bg-white";
 
-export default function AdminPage() {
-  const [admin, setAdmin] = useState<Admin>(() => loadAdmin());
-  const [query, setQuery] = useState("");
-  const [newCat, setNewCat] = useState("");
-  const [draft, setDraft] = useState({ title: "", brand: "", price: "", before: "", cat: 10, image: "" });
-  const cats = [...BASE_CATS, ...admin.extraCats];
+export default function Admin() {
+  const [authenticated, setAuthenticated] = useState<boolean | null>(null);
+  const [password, setPassword] = useState("");
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [sampleRequests, setSampleRequests] = useState<SampleRequest[]>([]);
+  const [categoryName, setCategoryName] = useState("");
+  const [newProduct, setNewProduct] = useState<NewProduct>({ title: "", categoryId: "", price: "", compareAtPrice: "", imageUrl: "", searchKeywords: "" });
+  const [drafts, setDrafts] = useState<Record<number, ProductDraft>>({});
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
 
-  const update = (next: Admin) => { setAdmin(next); saveAdmin(next); };
-  const shown = useMemo(
-    () => baseProducts.filter(p => !query || p.title.includes(query)).slice(0, 30),
-    [query]
-  );
+  const loadData = useCallback(async () => {
+    const [nextCategories, nextProducts, nextSampleRequests] = await Promise.all([
+      api<Category[]>("/admin/categories"), api<Product[]>("/admin/products"), api<SampleRequest[]>("/admin/sample-requests"),
+    ]);
+    setCategories(nextCategories);
+    setProducts(nextProducts);
+    setSampleRequests(nextSampleRequests);
+    setNewProduct(current => ({ ...current, categoryId: current.categoryId || String(nextCategories.find(item => item.visible)?.id ?? "") }));
+    setDrafts(Object.fromEntries(nextProducts.map(item => [item.id, { title: item.title, price: item.price, compareAtPrice: item.compareAtPrice, imageUrl: item.imageUrls[0] ?? "" }])) as Record<number, ProductDraft>);
+  }, []);
 
-  const setOverride = (id: number, change: Admin["overrides"][string]) =>
-    update({ ...admin, overrides: { ...admin.overrides, [id]: { ...admin.overrides[id], ...change } } });
+  useEffect(() => {
+    api<{ authenticated: boolean }>("/admin/session").then(result => {
+      setAuthenticated(result.authenticated);
+      if (result.authenticated) void loadData().catch(cause => setError(cause instanceof Error ? cause.message : "تعذر تحميل البيانات"));
+    }).catch(() => setAuthenticated(false));
+  }, [loadData]);
 
-  const readImage = (file: File, done: (dataUrl: string) => void) => {
-    const reader = new FileReader();
-    reader.onload = () => done(String(reader.result));
-    reader.readAsDataURL(file);
+  const run = async (action: () => Promise<void>, success?: string) => {
+    setBusy(true); setError(""); setMessage("");
+    try { await action(); if (success) setMessage(success); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "حدث خطأ غير متوقع"); }
+    finally { setBusy(false); }
   };
 
+  const login = async (event: FormEvent) => {
+    event.preventDefault();
+    await run(async () => {
+      await api("/admin/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+      setAuthenticated(true); setPassword(""); await loadData();
+    });
+  };
+  const logout = () => void run(async () => {
+    await api("/admin/logout", { method: "POST" });
+    setAuthenticated(false); setProducts([]); setCategories([]);
+  });
+  const addCategory = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await api("/admin/categories", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: categoryName }) });
+      setCategoryName(""); await loadData();
+    }, "تمت إضافة القسم");
+  };
+  const saveCategory = (category: Category, visible = category.visible, name = category.name) => void run(async () => {
+    await api(`/admin/categories/${category.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visible, name }) });
+    await loadData();
+  }, "تم تحديث القسم");
+
+  const uploadImage = async (file: File) => {
+    const result = await api<{ url: string }>("/admin/images", {
+      method: "POST", headers: { "Content-Type": file.type }, body: await file.arrayBuffer(),
+    });
+    return result.url;
+  };
+  const chooseNewImage = (file?: File) => {
+    if (!file) return;
+    void run(async () => {
+      const imageUrl = await uploadImage(file);
+      setNewProduct(current => ({ ...current, imageUrl }));
+    }, "تم رفع الصورة إلى التخزين المركزي");
+  };
+  const createProduct = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await api("/admin/products", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        title: newProduct.title, categoryId: Number(newProduct.categoryId), price: Number(newProduct.price),
+        compareAtPrice: newProduct.compareAtPrice ? Number(newProduct.compareAtPrice) : null,
+        imageUrls: newProduct.imageUrl ? [newProduct.imageUrl] : [], searchKeywords: newProduct.searchKeywords,
+      }) });
+      setNewProduct(current => ({ ...current, title: "", price: "", compareAtPrice: "", imageUrl: "", searchKeywords: "" }));
+      await loadData();
+    }, "تمت إضافة المنتج");
+  };
+  const updateDraft = (id: number, key: keyof ProductDraft, value: string | number | null) => setDrafts(current => ({ ...current, [id]: { ...current[id], [key]: value } }));
+  const saveProduct = (product: Product) => void run(async () => {
+    const draft = drafts[product.id] ?? {};
+    const price = Number(draft.price ?? product.price);
+    const compareValue = draft.compareAtPrice === "" || draft.compareAtPrice == null ? null : Number(draft.compareAtPrice);
+    await api(`/admin/products/${product.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+      title: draft.title ?? product.title, price, compareAtPrice: compareValue,
+      imageUrls: [String(draft.imageUrl ?? product.imageUrls[0] ?? "")],
+    }) });
+    await loadData();
+  }, "تم حفظ بيانات المنتج");
+  const uploadProductImage = (product: Product, file?: File) => {
+    if (!file) return;
+    void run(async () => updateDraft(product.id, "imageUrl", await uploadImage(file)), "تم رفع الصورة؛ احفظي المنتج لتطبيقها");
+  };
+  const toggleProduct = (product: Product) => void run(async () => {
+    await api(`/admin/products/${product.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visible: !product.visible }) });
+    await loadData();
+  }, product.visible ? "تم إخفاء المنتج دون حذفه" : "تمت إعادة إظهار المنتج");
+  const updateSampleStatus = (request: SampleRequest, status: SampleStatus) => void run(async () => {
+    await api(`/admin/sample-requests/${request.id}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }),
+    });
+    await loadData();
+  }, "تم تحديث حالة طلب العينة");
+
+  if (authenticated === null) return <main dir="rtl" className="grid min-h-screen place-items-center bg-slate-50 text-slate-700">جارٍ التحقق من جلسة المالك…</main>;
+  if (!authenticated) return (
+    <main dir="rtl" lang="ar" className="grid min-h-screen place-items-center bg-slate-50 px-4">
+      <form onSubmit={login} className="w-full max-w-md space-y-5 rounded-2xl border bg-white p-8 shadow-sm">
+        <div><p className="text-sm font-semibold text-emerald-700">نَسْج · مساحة المالك</p><h1 className="mt-2 text-2xl font-bold text-slate-900">تسجيل دخول الإدارة</h1><p className="mt-2 text-sm text-slate-500">هذه المساحة خاصة بصاحبة المتجر.</p></div>
+        <label className="block space-y-2 text-sm font-medium">كلمة مرور المالك<Input className={inputClass} type="password" autoComplete="current-password" required value={password} onChange={event => setPassword(event.target.value)} /></label>
+        {error && <p role="alert" className="rounded-md bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        <Button className="w-full" disabled={busy}>{busy ? "جارٍ التحقق…" : "دخول"}</Button>
+        <a className="block text-center text-sm text-slate-500 hover:underline" href="/">العودة إلى المتجر</a>
+      </form>
+    </main>
+  );
+
+  const visibleCategories = categories.filter(category => category.visible);
+  const filteredProducts = products.filter(product => `${product.title} ${product.brand} ${product.searchKeywords}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
   return (
-    <main dir="rtl" lang="ar" style={{ maxWidth: 900, margin: "0 auto", padding: 20, fontFamily: "inherit" }}>
-      <h1>لوحة إدارة نسج</h1>
-      <p>التعديلات تُحفظ في هذا المتصفح وتظهر في المتجر فورًا. نقلها لقاعدة البيانات خطوة لاحقة حتى تظهر لكل الزوار من أي جهاز.</p>
-
-      <h2>الأقسام</h2>
-      {cats.map((name, i) => (
-        <label key={i} style={{ display: "flex", gap: 8, padding: 6 }}>
-          <input
-            type="checkbox"
-            checked={!admin.hiddenCats.includes(i)}
-            onChange={e =>
-              update({ ...admin, hiddenCats: e.target.checked ? admin.hiddenCats.filter(c => c !== i) : [...admin.hiddenCats, i] })
-            }
-          />
-          {name} {admin.hiddenCats.includes(i) ? "(مخفي)" : ""}
-        </label>
-      ))}
-      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
-        <input value={newCat} onChange={e => setNewCat(e.target.value)} placeholder="قسم جديد" />
-        <button onClick={() => { if (newCat.trim()) { update({ ...admin, extraCats: [...admin.extraCats, newCat.trim()] }); setNewCat(""); } }}>
-          إضافة قسم
-        </button>
+    <main dir="rtl" lang="ar" className="min-h-screen bg-slate-50 text-slate-900">
+      <header className="border-b bg-white"><div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-5 sm:px-6"><div><p className="text-sm font-semibold text-emerald-700">نَسْج · لوحة المالك</p><h1 className="text-2xl font-bold">إدارة المتجر</h1></div><div className="flex gap-2"><Button variant="outline" asChild><a href="/">عرض المتجر</a></Button><Button variant="outline" onClick={logout}>تسجيل الخروج</Button></div></div></header>
+      <div className="mx-auto max-w-7xl space-y-8 px-4 py-8 sm:px-6">
+        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+        {message && <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{message}</p>}
+        <section className="space-y-4 rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
+          <div><h2 className="text-xl font-semibold">طلبات العينات ({sampleRequests.length})</h2><p className="mt-1 text-sm text-slate-500">الطلبات محفوظة مركزيًا؛ بيانات التواصل لا تظهر إلا بعد دخول المالك.</p></div>
+          {sampleRequests.length === 0 ? <p className="rounded-xl border border-dashed p-6 text-center text-sm text-slate-500">لا توجد طلبات عينات حتى الآن.</p> :
+            <div className="grid gap-4 lg:grid-cols-2">{sampleRequests.map(request => <article key={request.id} className="rounded-xl border p-4">
+              <div className="flex items-start gap-3"><img src={request.productImage} alt="" className="h-16 w-16 rounded-lg border object-cover" /><div className="min-w-0 flex-1"><h3 className="font-semibold">{request.productName}</h3><p className="text-xs text-slate-500">طلب #{request.id} · {new Date(request.createdAt).toLocaleString("ar-SA")}</p><div className="mt-2 grid gap-1 text-sm sm:grid-cols-2"><p>المقاس المختار: <b>{request.size}</b></p>{request.designFabric && <p>نوع القماش: <b>{request.designFabric}</b></p>}</div></div></div>
+              <div className="mt-3 grid gap-1 text-sm"><p>الاسم: <b>{request.customerName}</b></p><p>الهاتف: <a className="font-medium text-emerald-700 underline" href={`tel:${request.customerPhone}`} dir="ltr">{request.customerPhone}</a></p><p>المدينة: {request.customerCity}</p>{request.notes && <p className="whitespace-pre-wrap">ملاحظات إضافية: {request.notes}</p>}</div>
+              <div className="mt-3 space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
+                {request.designDescription && <p className="whitespace-pre-wrap"><b>وصف التصميم:</b> {request.designDescription}</p>}
+                {request.designPrimaryColor && <p><b>اللون الأساسي:</b> {request.designPrimaryColor}</p>}
+                {request.designColor && <p><b>الألوان الإضافية والملاحظات:</b> {request.designColor}</p>}
+                {request.designFabric && <p><b>الخامة:</b> {request.designFabric}</p>}
+                {Object.entries(request.designOptions ?? {}).some(([, values]) => values.length > 0) && <div><b>خصائص التصميم:</b><ul className="mt-1 list-inside list-disc">{Object.entries(request.designOptions ?? {}).filter(([, values]) => values.length > 0).map(([key, values]) => <li key={key}>{designOptionLabels[key] ?? key}: {values.join("، ")}</li>)}</ul></div>}
+                {request.aiBrief && <p className="whitespace-pre-wrap"><b>موجز مساعد للمصمم:</b> {request.aiBrief}</p>}
+              </div>
+              {request.designFileUrl && <div className="mt-3 rounded-lg border p-3 text-sm"><p className="font-medium">مرفق التصميم الخاص: {request.designFileName || "ملف مرجعي"}</p>{request.designFileMime?.startsWith("image/") && <a href={request.designFileUrl} target="_blank" rel="noreferrer"><img src={request.designFileUrl} alt="المرفق المرجعي لطلب العينة" loading="lazy" className="mt-2 max-h-64 max-w-full rounded-lg border object-contain" /></a>}<a className="mt-2 inline-block font-medium text-emerald-700 underline" href={request.designFileUrl} target="_blank" rel="noreferrer">{request.designFileMime === "application/pdf" ? "فتح ملف PDF" : "فتح المرفق"}</a></div>}
+              <label className="mt-4 flex items-center gap-3 text-sm">حالة المتابعة<select disabled={busy} value={request.status} onChange={event => updateSampleStatus(request, event.target.value as SampleStatus)} className="h-9 rounded-md border bg-white px-3"><option value="new">جديد</option><option value="contacted">تم التواصل</option><option value="fulfilled">مكتمل</option><option value="cancelled">ملغي</option></select></label>
+            </article>)}</div>}
+        </section>
+        <section className="rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-5"><h2 className="text-xl font-semibold">الأقسام</h2><p className="mt-1 text-sm text-slate-500">الإخفاء لا يحذف القسم أو منتجاته؛ ويمكن إظهاره لاحقًا.</p></div>
+          <form onSubmit={addCategory} className="mb-5 flex flex-col gap-3 sm:flex-row"><Input className={inputClass} required maxLength={120} placeholder="اسم القسم الجديد" value={categoryName} onChange={event => setCategoryName(event.target.value)} /><Button disabled={busy}>إضافة قسم</Button></form>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{categories.map(category => <div key={category.id} className="flex items-center justify-between gap-3 rounded-xl border p-4"><div><p className="font-medium">{category.name}</p><p className="text-xs text-slate-500">{category.visible ? "ظاهر للزوار" : "مخفي"}</p></div><Button variant="outline" size="sm" disabled={busy} onClick={() => saveCategory(category, !category.visible)}>{category.visible ? "إخفاء" : "إظهار"}</Button></div>)}</div>
+        </section>
+        <section className="rounded-2xl border bg-white p-5 shadow-sm sm:p-6">
+          <div className="mb-5"><h2 className="text-xl font-semibold">إضافة منتج</h2><p className="mt-1 text-sm text-slate-500">ترفع الصورة إلى Supabase Storage، ثم تُحفظ بيانات المنتج في قاعدة مشتركة.</p></div>
+          <form onSubmit={createProduct} className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <label className="space-y-2 text-sm">اسم المنتج<Input className={inputClass} required maxLength={240} value={newProduct.title} onChange={event => setNewProduct({ ...newProduct, title: event.target.value })} /></label>
+            <label className="space-y-2 text-sm">القسم<select required value={newProduct.categoryId} onChange={event => setNewProduct({ ...newProduct, categoryId: event.target.value })} className="h-9 w-full rounded-md border bg-white px-3">{visibleCategories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+            <label className="space-y-2 text-sm">السعر الحالي (ر.س)<Input className={inputClass} type="number" min="0" step="0.01" required value={newProduct.price} onChange={event => setNewProduct({ ...newProduct, price: event.target.value })} /></label>
+            <label className="space-y-2 text-sm">السعر قبل الخصم (اختياري)<Input className={inputClass} type="number" min="0" step="0.01" value={newProduct.compareAtPrice} onChange={event => setNewProduct({ ...newProduct, compareAtPrice: event.target.value })} /></label>
+            <label className="space-y-2 text-sm">كلمات تساعد على البحث<Input className={inputClass} maxLength={1000} value={newProduct.searchKeywords} onChange={event => setNewProduct({ ...newProduct, searchKeywords: event.target.value })} /></label>
+            <label className="space-y-2 text-sm">صورة المنتج (حد 8MB)<Input className={inputClass} type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => chooseNewImage(event.target.files?.[0])} /></label>
+            {newProduct.imageUrl && <div className="flex items-center gap-3 text-sm"><img src={newProduct.imageUrl} alt="معاينة المنتج" className="h-16 w-16 rounded-lg border object-cover" />تم رفع الصورة</div>}
+            <div className="flex items-end"><Button disabled={busy || !newProduct.imageUrl || !visibleCategories.length}>حفظ المنتج</Button></div>
+          </form>
+        </section>
+        <section className="space-y-4">
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><h2 className="text-xl font-semibold">المنتجات ({products.length})</h2><p className="mt-1 text-sm text-slate-500">المنتجات المخفية تبقى محفوظة ولا تظهر للزوار أو في البحث.</p></div><Input className={`${inputClass} sm:max-w-xs`} placeholder="بحث في منتجات الإدارة" value={search} onChange={event => setSearch(event.target.value)} /></div>
+          <div className="grid gap-4 lg:grid-cols-2">{filteredProducts.map(product => {
+            const draft = drafts[product.id] ?? {};
+            const category = categories.find(item => item.id === product.categoryId)?.name ?? "قسم غير معروف";
+            return <article key={product.id} className={`rounded-2xl border bg-white p-4 shadow-sm ${!product.visible ? "opacity-75" : ""}`}>
+              <div className="mb-4 flex items-center gap-3"><img src={String(draft.imageUrl ?? product.imageUrls[0] ?? "")} alt="" className="h-16 w-16 rounded-lg border object-cover" /><div className="min-w-0"><h3 className="truncate font-semibold">{product.title}</h3><p className="text-xs text-slate-500">#{product.id} · {category} · {product.visible ? "ظاهر" : "مخفي"}</p></div></div>
+              <div className="grid gap-3 sm:grid-cols-2"><label className="space-y-1 text-xs">اسم المنتج<Input className={inputClass} value={String(draft.title ?? product.title)} onChange={event => updateDraft(product.id, "title", event.target.value)} /></label><label className="space-y-1 text-xs">السعر<Input className={inputClass} type="number" min="0" step="0.01" value={String(draft.price ?? product.price)} onChange={event => updateDraft(product.id, "price", event.target.value === "" ? "" : Number(event.target.value))} /></label><label className="space-y-1 text-xs">قبل الخصم<Input className={inputClass} type="number" min="0" step="0.01" value={String(draft.compareAtPrice ?? "")} onChange={event => updateDraft(product.id, "compareAtPrice", event.target.value === "" ? "" : Number(event.target.value))} /></label><label className="space-y-1 text-xs">استبدال الصورة<Input className={inputClass} type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => uploadProductImage(product, event.target.files?.[0])} /></label></div>
+              <div className="mt-4 flex flex-wrap gap-2"><Button size="sm" disabled={busy} onClick={() => saveProduct(product)}>حفظ التعديلات</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => toggleProduct(product)}>{product.visible ? "إخفاء دون حذف" : "إظهار"}</Button></div>
+            </article>;
+          })}</div>
+        </section>
       </div>
-
-      <h2>إضافة منتج</h2>
-      <div style={{ display: "grid", gap: 8 }}>
-        <input placeholder="اسم المنتج" value={draft.title} onChange={e => setDraft({ ...draft, title: e.target.value })} />
-        <input placeholder="المتجر / الماركة" value={draft.brand} onChange={e => setDraft({ ...draft, brand: e.target.value })} />
-        <input placeholder="السعر" type="number" value={draft.price} onChange={e => setDraft({ ...draft, price: e.target.value })} />
-        <input placeholder="السعر قبل العرض (اختياري)" type="number" value={draft.before} onChange={e => setDraft({ ...draft, before: e.target.value })} />
-        <select value={draft.cat} onChange={e => setDraft({ ...draft, cat: Number(e.target.value) })}>
-          {cats.map((name, i) => <option key={i} value={i}>{name}</option>)}
-        </select>
-        <input placeholder="رابط صورة" value={draft.image.startsWith("data:") ? "" : draft.image} onChange={e => setDraft({ ...draft, image: e.target.value })} />
-        <label>أو ارفع صورة <input type="file" accept="image/*" onChange={e => e.target.files?.[0] && readImage(e.target.files[0], image => setDraft(d => ({ ...d, image })))} /></label>
-        {draft.image && <img src={draft.image} alt="" style={{ width: 120 }} />}
-        <button onClick={() => {
-          if (!draft.title.trim() || !(Number(draft.price) > 0)) return;
-          update({ ...admin, extraProducts: [...admin.extraProducts, { title: draft.title.trim(), brand: draft.brand.trim(), price: Number(draft.price), before: Number(draft.before) || Number(draft.price), cat: draft.cat, image: draft.image }] });
-          setDraft({ title: "", brand: "", price: "", before: "", cat: 10, image: "" });
-        }}>إضافة المنتج</button>
-      </div>
-
-      {admin.extraProducts.length > 0 && (
-        <>
-          <h2>منتجات أضفتها</h2>
-          {admin.extraProducts.map((p, i) => (
-            <div key={i} style={{ display: "flex", gap: 8, alignItems: "center", padding: 6 }}>
-              {p.image && <img src={p.image} alt="" style={{ width: 48 }} />}
-              <span style={{ flex: 1 }}>{p.title} — {p.price} ر.س — {cats[p.cat]}</span>
-              <button onClick={() => update({ ...admin, extraProducts: admin.extraProducts.map((x, j) => j === i ? { ...x, hidden: !x.hidden } : x) })}>
-                {p.hidden ? "إظهار" : "إخفاء"}
-              </button>
-              <button onClick={() => update({ ...admin, extraProducts: admin.extraProducts.filter((_, j) => j !== i) })}>حذف</button>
-            </div>
-          ))}
-        </>
-      )}
-
-      <h2>تعديل منتجات المتجر</h2>
-      <input placeholder="ابحث عن منتج" value={query} onChange={e => setQuery(e.target.value)} style={{ width: "100%", padding: 8 }} />
-      {shown.map(p => {
-        const change = admin.overrides[p.id] ?? {};
-        return (
-          <div key={p.id} style={{ display: "grid", gap: 6, padding: 10, borderBottom: "1px solid #ddd" }}>
-            <b>{change.title ?? p.title}</b>
-            <span>{cats[p.cat]}</span>
-            <label>السعر <input type="number" defaultValue={change.price ?? p.price} onBlur={e => setOverride(p.id, { price: Number(e.target.value) })} /></label>
-            <label>قبل العرض <input type="number" defaultValue={change.before ?? p.before} onBlur={e => setOverride(p.id, { before: Number(e.target.value) })} /></label>
-            <label>رابط صورة جديدة <input defaultValue={change.image?.startsWith("data:") ? "" : change.image ?? ""} onBlur={e => setOverride(p.id, { image: e.target.value })} /></label>
-            <label>أو ارفع صورة <input type="file" accept="image/*" onChange={e => e.target.files?.[0] && readImage(e.target.files[0], image => setOverride(p.id, { image }))} /></label>
-            <label><input type="checkbox" checked={Boolean(change.hidden)} onChange={e => setOverride(p.id, { hidden: e.target.checked })} /> إخفاء المنتج</label>
-          </div>
-        );
-      })}
-      <p><a href="/">عودة للمتجر</a></p>
     </main>
   );
 }
