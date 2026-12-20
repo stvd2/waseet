@@ -2,5 +2,8 @@ import type { Product } from "../lib/catalog";
 export function mountStore(
   root: ShadowRoot,
   collection: readonly Product[],
-  cloud?: typeof import("./cloud").cloud
+  storeData?: {
+    categories: Array<{ id: number; name: string; visible: boolean; sortOrder: number }>;
+    products: Array<Record<string, unknown> & { id: number; cat: number; title: string; price: number; imageUrls: string[] }>;
+  } | null
 ): () => void;

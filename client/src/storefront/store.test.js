@@ -16,9 +16,11 @@ afterEach(() => {
 
 // Exercise the actual event delegation and rendering with a minimal host,
 // without making any requests to payment, account or shipping services.
-function setup(cloud) {
+function setup() {
   vi.useFakeTimers();
   const storage = new Map();
+  const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 100, createdAt: new Date().toISOString() }) });
+  vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("localStorage", {
     getItem: key => storage.get(key),
     setItem: (key, value) => storage.set(key, value),
@@ -56,7 +58,6 @@ function setup(cloud) {
   vi.stubGlobal("document", { createElement: element });
   vi.stubGlobal("window", {
     scrollTo: vi.fn(),
-    location: { assign: vi.fn() },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
   });
   vi.stubGlobal(
@@ -68,10 +69,14 @@ function setup(cloud) {
       get(key) {
         return this.form[key] ?? null;
       }
+      getAll(key) {
+        const value = this.form[key];
+        return Array.isArray(value) ? value : value == null ? [] : [value];
+      }
     }
   );
   const start = () => {
-    cleanup = mountStore(host, products, cloud);
+    cleanup = mountStore(host, products);
   };
   start();
   const act = action =>
@@ -84,7 +89,7 @@ function setup(cloud) {
   const submit = (id, fields) =>
     handlers.submit({ target: { id, ...fields }, preventDefault() {} });
   const read = () => JSON.parse(storage.get(stateKey));
-  return { act, submit, find, read, start, handlers, storage };
+  return { act, submit, find, read, start, handlers, storage, fetchMock };
 }
 
 describe("NASJ storefront", () => {
@@ -148,27 +153,28 @@ describe("NASJ storefront", () => {
     act("advance:" + id);
     expect(read().orders[0].step).toBe(1);
   });
-  it("opens the sample page from navigation or a catalog item", () => {
-    const { act } = setup();
+  it("sends sample requests to the server and keeps an escaped local confirmation record", async () => {
+    const { act, submit, read, find, fetchMock } = setup();
     act("sample");
-    expect(window.location.assign).toHaveBeenCalledWith("/sample-request");
-    act("sample:45");
-    expect(window.location.assign).toHaveBeenCalledWith(
-      "/sample-request?product=45"
-    );
-  });
-  it("keeps existing local drafts readable and escapes notes", () => {
-    const { act, storage, find, start } = setup();
-    cleanup();
-    storage.set(
-      stateKey,
-      JSON.stringify({
-        samples: [{ id: 45, size: "2–3", notes: "<b>cotton</b>" }],
-      })
-    );
-    start();
-    act("samples");
+    act("garment:45");
+    act("sampleNext");
+    await submit("sampleForm", { sampleSize: "2–3", sampleNotes: "<b>cotton</b>", designDescription: "فستان مريح بطول متوسط للاستخدام اليومي", designFabric: "قطن", designColors: ["أبيض"], designOption_silhouette: ["واسع"], customerName: "نوال", customerPhone: "+966501234567", customerCity: "الرياض" });
+    expect(fetchMock).toHaveBeenCalledWith("/api/sample-requests", expect.objectContaining({
+      method: "POST", credentials: "same-origin",
+      body: JSON.stringify({ productId: 45, size: "2–3", notes: "<b>cotton</b>", designDescription: "فستان مريح بطول متوسط للاستخدام اليومي", designColor: "أبيض", designPrimaryColor: "", designFabric: "قطن", designOptions: { silhouette: ["واسع"], neckline: [], sleeves: [], construction: [], closure: [], embellishment: [], pattern: [] }, aiBrief: "", designUploadToken: undefined, designFileName: undefined, customerName: "نوال", customerPhone: "+966501234567", customerCity: "الرياض" }),
+    }));
+    expect(read().samples[0].id).toBe(45);
+    expect(read().orders).toHaveLength(0);
     expect(find("#pop").innerHTML).toContain("&lt;b&gt;cotton&lt;/b&gt;");
+  });
+  it("does not record a sample request locally when the server rejects it", async () => {
+    const { act, submit, storage, fetchMock } = setup();
+    fetchMock.mockResolvedValueOnce({ ok: false, json: async () => ({ error: "تعذر إرسال طلب العينة" }) });
+    act("sample");
+    act("garment:45");
+    act("sampleNext");
+    await submit("sampleForm", { sampleSize: "2–3", sampleNotes: "", customerName: "نوال", customerPhone: "0501234567", customerCity: "الرياض" });
+    expect(storage.has(stateKey)).toBe(false);
   });
   it("ignores corrupted storage and products outside the catalog", () => {
     const { storage } = setup();
@@ -188,57 +194,4 @@ describe("NASJ storefront", () => {
       fav: [2],
     });
   });
-});
-
-it("keeps the cart on a network failure and retries with the same checkout key", async () => {
-  const catalog = async () =>
-    Array.from({ length: 55 }, (_, id) => ({
-      id,
-      price: 129,
-      was: 149,
-      cat: 11,
-      title: "قطعة",
-      seller: "مصنع",
-      brand: "قطن",
-      sizes: ["2–3"],
-    }));
-  const checkout = vi
-    .fn()
-    .mockRejectedValueOnce(Error("network"))
-    .mockResolvedValueOnce({
-      id: "10000123",
-      items: [{ id: 45, qty: 1, size: "2–3", price: 129 }],
-      amount: { goods: 129, ship: 25, fee: 0, total: 154 },
-      city: "جدة",
-      method: "مدى",
-      step: 0,
-      cloud: true,
-      when: "today",
-    });
-  const cloud = {
-    catalog,
-    restore: async () => null,
-    save: vi.fn().mockResolvedValue(null),
-    checkout,
-  };
-  const { act, submit, read } = setup(cloud);
-  await vi.advanceTimersByTimeAsync(0);
-  act("product:45");
-  act("size:2–3");
-  act("add:45");
-  act("checkout");
-  submit("pay", { city: "جدة", method: "مدى" });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(read().cart.length).toBe(1);
-  expect(cloud.save).toHaveBeenCalledWith({
-    cart: [{ id: 45, size: "2–3", qty: 1 }],
-    fav: [],
-  });
-  submit("pay", { city: "جدة", method: "مدى" });
-  await vi.advanceTimersByTimeAsync(0);
-  expect(checkout).toHaveBeenCalledTimes(2);
-  expect(checkout.mock.calls[0][0]).toBe(checkout.mock.calls[1][0]);
-  expect(checkout.mock.calls[1][5]).toBe(154);
-  expect(read().cart).toEqual([]);
-  expect(read().orders[0].id).toBe("10000123");
 });
