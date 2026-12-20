@@ -16,7 +16,7 @@ afterEach(() => {
 
 // Exercise the actual event delegation and rendering with a minimal host,
 // without making any requests to payment, account or shipping services.
-function setup() {
+function setup(cloud) {
   vi.useFakeTimers();
   const storage = new Map();
   vi.stubGlobal("localStorage", {
@@ -71,7 +71,7 @@ function setup() {
     }
   );
   const start = () => {
-    cleanup = mountStore(host, products);
+    cleanup = mountStore(host, products, cloud);
   };
   start();
   const act = action =>
@@ -188,4 +188,57 @@ describe("NASJ storefront", () => {
       fav: [2],
     });
   });
+});
+
+it("keeps the cart on a network failure and retries with the same checkout key", async () => {
+  const catalog = async () =>
+    Array.from({ length: 55 }, (_, id) => ({
+      id,
+      price: 129,
+      was: 149,
+      cat: 11,
+      title: "قطعة",
+      seller: "مصنع",
+      brand: "قطن",
+      sizes: ["2–3"],
+    }));
+  const checkout = vi
+    .fn()
+    .mockRejectedValueOnce(Error("network"))
+    .mockResolvedValueOnce({
+      id: "10000123",
+      items: [{ id: 45, qty: 1, size: "2–3", price: 129 }],
+      amount: { goods: 129, ship: 25, fee: 0, total: 154 },
+      city: "جدة",
+      method: "مدى",
+      step: 0,
+      cloud: true,
+      when: "today",
+    });
+  const cloud = {
+    catalog,
+    restore: async () => null,
+    save: vi.fn().mockResolvedValue(null),
+    checkout,
+  };
+  const { act, submit, read } = setup(cloud);
+  await vi.advanceTimersByTimeAsync(0);
+  act("product:45");
+  act("size:2–3");
+  act("add:45");
+  act("checkout");
+  submit("pay", { city: "جدة", method: "مدى" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(read().cart.length).toBe(1);
+  expect(cloud.save).toHaveBeenCalledWith({
+    cart: [{ id: 45, size: "2–3", qty: 1 }],
+    fav: [],
+  });
+  submit("pay", { city: "جدة", method: "مدى" });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(checkout).toHaveBeenCalledTimes(2);
+  expect(checkout.mock.calls[0][0]).toBe(checkout.mock.calls[1][0]);
+  expect(checkout.mock.calls[1][5]).toBe(154);
+  expect(read().cart).toEqual([]);
+  expect(read().orders[0].id).toBe("10000123");
 });

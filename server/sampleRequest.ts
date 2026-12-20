@@ -1,6 +1,7 @@
+import { submitSample, NasjError } from "../shared/nasj";
 import { TRPCError } from "@trpc/server";
 import { randomUUID } from "node:crypto";
-import { homedir } from "node:os";
+
 import {
   mkdir,
   rename,
@@ -98,7 +99,7 @@ function throttle(client: string) {
   );
 }
 
-async function persist(input: RequestData) {
+async function persist(input: RequestData, token?: string) {
   const { files, ...fields } = input;
   let remaining = MAX_BYTES;
   const uploads = files.map((file, i) => {
@@ -114,9 +115,11 @@ async function persist(input: RequestData) {
     };
   });
   const reference = "NASJ-" + randomUUID().toUpperCase();
-  const dir = path.resolve(
-    process.env.SAMPLE_REQUEST_DIR || path.join(homedir(), ".nasj", "samples")
-  );
+  if (token)
+    return submitSample(token, reference.slice(5).toLowerCase(), fields, files);
+  if (!process.env.SAMPLE_REQUEST_DIR)
+    throw new TRPCError({ code: "UNAUTHORIZED", message: "GUEST_REQUIRED" });
+  const dir = path.resolve(process.env.SAMPLE_REQUEST_DIR);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const base = await realpath(dir);
   for (const location of ["client", "dist/public"]) {
@@ -164,9 +167,17 @@ export const sampleRequestRouter = router({
     .mutation(async ({ input, ctx }) => {
       throttle(ctx.req.ip || ctx.req.socket.remoteAddress || "unknown");
       try {
-        return await persist(input);
+        return await persist(
+          input,
+          ctx.req.headers?.["x-nasj-guest"] as string | undefined
+        );
       } catch (error) {
         if (error instanceof TRPCError) throw error;
+        if (error instanceof NasjError)
+          throw new TRPCError({
+            code: error.status === 401 ? "UNAUTHORIZED" : "BAD_REQUEST",
+            message: error.message,
+          });
         console.error(
           "Sample storage error",
           (error as NodeJS.ErrnoException).code || "unavailable"

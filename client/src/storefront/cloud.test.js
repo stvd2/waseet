@@ -1,0 +1,79 @@
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { guest, cloud, sendSample } from "./cloud";
+const key = "nasj.guest.v1";
+const valid = {
+  access_token: "test-access",
+  refresh_token: "test-refresh",
+  user: { id: "guest-1" },
+  expires_at: Math.floor(Date.now() / 1000) + 3600,
+};
+let store, request;
+const reply = (data, status = 200) =>
+  new Response(JSON.stringify(data), { status });
+beforeEach(() => {
+  store = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: k => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+  });
+  vi.stubGlobal("navigator", { locks: { request: (_key, fn) => fn() } });
+  request = vi.fn();
+  vi.stubGlobal("fetch", request);
+});
+afterEach(() => vi.unstubAllGlobals());
+it("browses without creating anonymous users and reuses one session across concurrent saves", async () => {
+  expect(await cloud.restore()).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+  request.mockResolvedValueOnce(reply([]));
+  await cloud.catalog();
+  expect(request.mock.calls[0][1].headers.Authorization).toBeUndefined();
+  request.mockResolvedValueOnce(reply(valid));
+  const [a, b] = await Promise.all([guest(), guest()]);
+  expect(a.user.id).toBe(b.user.id);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request.mock.calls[1][0]).toMatch(/auth\/v1\/signup$/);
+  request.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  await cloud.save({ cart: [], fav: [45], owner_id: "guest-2" });
+  const [, options] = request.mock.calls[2];
+  expect(options.headers.Authorization).toBe("Bearer test-access");
+  expect(JSON.parse(options.body)).toEqual({
+    owner_id: "guest-1",
+    cart: [],
+    fav: [45],
+  });
+});
+it("refreshes without creating a replacement guest on failure", async () => {
+  const old = JSON.stringify({ ...valid, expires_at: 0 });
+  store.set(key, old);
+  request.mockResolvedValueOnce(reply({}, 401));
+  await expect(guest()).rejects.toThrow("NASJ_UNAVAILABLE");
+  expect(store.get(key)).toBe(old);
+  expect(request).toHaveBeenCalledTimes(1);
+  expect(request.mock.calls[0][0]).toContain("grant_type=refresh_token");
+});
+it("sends sample notes and file data with a verified reference", async () => {
+  store.set(key, JSON.stringify(valid));
+  const ref = "bcfee409-c603-4ec6-8b04-871201a0fa04";
+  const details = { notes: "اختبار" },
+    files = [{ name: "design.pdf", data: "JVBERi0xLjQK" }];
+  request.mockResolvedValueOnce(reply(ref));
+  await expect(sendSample(ref, details, files)).resolves.toEqual({
+    reference: "NASJ-" + ref.toUpperCase(),
+  });
+  expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({
+    p_reference: ref,
+    p_files: files,
+    p_details: details,
+  });
+  request.mockResolvedValueOnce(reply("bad-reference"));
+  await expect(sendSample(ref, details, files)).rejects.toThrow(
+    "SAMPLE_NOT_SAVED"
+  );
+});
+it("does not trust a stale order total", async () => {
+  store.set(key, JSON.stringify(valid));
+  request.mockResolvedValueOnce(reply({ message: "PRICE_CHANGED" }, 400));
+  await expect(
+    cloud.checkout("test", [], "جدة", "مدى", false, 1)
+  ).rejects.toThrow("PRICE_CHANGED");
+});

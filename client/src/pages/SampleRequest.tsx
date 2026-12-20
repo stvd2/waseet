@@ -36,7 +36,9 @@ import {
   catalogSamples,
 } from "@shared/sampleRequest";
 import "./sampleRequest.css";
-import { trpc } from "@/lib/trpc";
+import { useMutation } from "@tanstack/react-query";
+import { sendSample } from "@/storefront/cloud";
+import { z } from "zod";
 
 type Language = "ar" | "en";
 type Choice = { id: string; ar: string; en: string; image?: string };
@@ -199,7 +201,7 @@ export default function SampleRequest() {
         emailSummary: "البريد",
         colors: "لون مخصص",
         pieces: " قطعة",
-        secure: "تُحفظ البيانات والمرفقات على خادم المتجر عند الإرسال",
+        secure: "تُحفظ البيانات والمرفقات في قاعدة بيانات المتجر عند الإرسال",
         title: "اطلب عيّنتك الآن",
         invalid: "تحقّق من نوع المرفقات وحجمها ومحتواها.",
         limited: "طلبات كثيرة. حاول بعد عشر دقائق.",
@@ -259,7 +261,7 @@ export default function SampleRequest() {
         emailSummary: "Email",
         colors: "Custom color",
         pieces: " pcs",
-        secure: "Submitted data and files are saved on the store server",
+        secure: "Submitted data and files are saved in the store database",
         title: "Request your sample",
         invalid: "Check the file types, size and contents.",
         limited: "Too many requests. Try again in ten minutes.",
@@ -276,14 +278,34 @@ export default function SampleRequest() {
       selectedColors.length,
       sampleFields.shape.email.safeParse(email).success,
     ].filter(Boolean).length * 20;
-  const submitMutation = trpc.sampleRequest.submit.useMutation({
+  const attempt = useRef<{ key: string; id: string } | null>(null);
+  const submitMutation = useMutation({
+    mutationFn: async ({
+      details,
+      files,
+    }: {
+      details: z.infer<typeof sampleFields>;
+      files: { name: string; data: string }[];
+    }) => {
+      const key = JSON.stringify([
+        details,
+        files.map(f => [f.name, f.data.length, f.data.slice(-48)]),
+      ]);
+      if (attempt.current?.key !== key)
+        attempt.current = { key, id: crypto.randomUUID() };
+      return sendSample(attempt.current.id, details, files);
+    },
+    gcTime: 0,
+    retry: false,
+    networkMode: "always",
     onSuccess: ({ reference }) => {
+      attempt.current = null;
       setReference(reference);
       setFiles([]);
     },
     onError: err =>
       setError(
-        err.data?.code === "TOO_MANY_REQUESTS"
+        err.message === "SAMPLE_LIMIT"
           ? "limited"
           : err.message === "INVALID_ATTACHMENT"
             ? "invalid"
@@ -322,7 +344,7 @@ export default function SampleRequest() {
     setError(null);
     try {
       const uploads = await Promise.all(files.map(readAttachment));
-      submitMutation.mutate({ ...parsed.data, files: uploads });
+      submitMutation.mutate({ details: parsed.data, files: uploads });
     } catch {
       locked.current = false;
       setError("invalid");
