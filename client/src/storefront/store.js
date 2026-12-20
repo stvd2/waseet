@@ -15,7 +15,7 @@ const ALLOWED_SAMPLE_DESIGN_TYPES = new Map([
 ]);
 
 /** Create one store session. Unmounting must also detach browser event handlers. */
-export function mountStore(root, collection, storeData = null) {
+export function mountStore(root, collection, storeData = null, cloud = null) {
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (type, callback, capture = false) =>
@@ -290,6 +290,89 @@ export function mountStore(root, collection, storeData = null) {
       toast("التخزين المحلي غير متاح. التغييرات مؤقتة.");
     }
   }
+  const pendingBasket = "nasj.pendingBasket.v2";
+  const pendingOrder = "nasj.pendingOrder.v2";
+  let writes = Promise.resolve(), revision = 0, placing = false;
+  const serializeBasket = () => JSON.stringify({ cart: db.cart, fav: db.fav });
+  function syncBasket() {
+    save();
+    if (!cloud) return;
+    revision++;
+    const snapshot = serializeBasket();
+    try { localStorage.setItem(pendingBasket, snapshot); } catch {}
+    writes = writes.then(async () => {
+      await cloud.save(JSON.parse(snapshot));
+      if (localStorage.getItem(pendingBasket) === snapshot) localStorage.removeItem(pendingBasket);
+    }).catch(() => {
+      if (!signal.aborted) toast("تعذرت المزامنة. احتفظنا بتعديلاتك على الجهاز وسنعيد المحاولة.");
+    });
+  }
+  async function restoreGuest() {
+    const startRevision = revision;
+    try {
+      const previous = await cloud.restore();
+      if (signal.aborted) return;
+      if (previous) {
+        const known = new Set(previous.orders.map(o => o.id));
+        db.orders = [...previous.orders, ...db.orders.filter(o => !o.cloud && !known.has(o.id))];
+      }
+      if (startRevision === revision) {
+        if (localStorage.getItem(pendingBasket)) syncBasket();
+        else if (previous?.basket) {
+          db.cart = previous.basket.cart.filter(i => available(R(i.id)));
+          db.fav = previous.basket.fav.filter(id => available(R(id)));
+        } else if (db.cart.length || db.fav.length) syncBasket();
+      }
+      if (previous) { save(); header(); }
+    } catch {
+      if (!signal.aborted) toast("لم نتمكن من استعادة بيانات الضيف. تحقق من الاتصال.");
+    }
+  }
+  async function placeDemo(form) {
+    if (placing || !db.cart.length) return;
+    const control = $("#pay button.primary");
+    placing = true;
+    if (control) { control.disabled = true; control.textContent = "جارٍ تأكيد الطلب التجريبي…"; }
+    try {
+      await restoration;
+      if (signal.aborted || !db.cart.length) return;
+      const city = form.get("city"), method = form.get("method"), protect = !!form.get("protect");
+      const items = db.cart.map(({id, qty, size}) => ({ id, qty, size }));
+      const total = totals(items, protect).total;
+      const signature = JSON.stringify([items, city, method, protect, total]);
+      let retry;
+      try { retry = JSON.parse(localStorage.getItem(pendingOrder) || "null"); } catch {}
+      if (retry?.signature !== signature) {
+        retry = { signature, id: crypto.randomUUID() };
+        localStorage.setItem(pendingOrder, JSON.stringify(retry));
+      }
+      await writes;
+      const receipt = await cloud.checkout(retry.id, items, city, method, protect, total);
+      if (signal.aborted) return;
+      db.orders = [receipt, ...db.orders.filter(o => o.id !== receipt.id)];
+      db.city = city;
+      db.cart = [];
+      save();
+      localStorage.removeItem(pendingOrder);
+      localStorage.removeItem(pendingBasket);
+      header();
+      orderDetails(receipt.id);
+    } catch (error) {
+      if (!signal.aborted) toast(error?.message === "PRICE_CHANGED"
+        ? "تغيّر السعر. حدّث الصفحة وراجع الإجمالي قبل التأكيد."
+        : "تعذر تأكيد الطلب التجريبي. سلتك محفوظة، أعد المحاولة.");
+    } finally {
+      placing = false;
+      if (control) { control.disabled = false; control.textContent = "تأكيد الطلب التجريبي"; }
+    }
+  }
+  async function updateOrder(o, change) {
+    if (!o) return;
+    try {
+      Object.assign(o, o.cloud ? await cloud.update(o.id, change) : change);
+      if (!signal.aborted) { save(); orderDetails(o.id); }
+    } catch { toast("تعذر حفظ تحديث الطلب. أعد المحاولة."); }
+  }
   const pop = $("#pop");
   let q = "",
     cat = -1,
@@ -557,7 +640,7 @@ export function mountStore(root, collection, storeData = null) {
  <div><h3>حسابي</h3>${btn("account", "الملف الشخصي")}${btn("orders", "طلباتي")}${btn("fav", "المفضلة")}</div>
  <div><h3>خدمة العملاء</h3>${btn("track", "تتبّع طلبك")}${btn("terms:ship", "الشحن والتوصيل")}${btn("terms:return", "الإرجاع والاسترداد")}${btn("terms:protect", "حماية المشتري")}</div>
  <div><h3>البيع على نَسْج</h3>${btn("sell", "أضف منتجك")}${btn("terms:seller", "اتفاقية البائع")}${btn("pdf", "بنود وسيط وآلية العمل PDF")}</div></div>
- <div class="footnote">نَسْج | NASJ • نسخة تجريبية • بيانات المنتجات والبائعين والتقييمات والأسعار والعروض توضيحية. لا يتم تحصيل أموال أو إرسال طلبات للناقل. تحفظ اختياراتك في هذا المتصفح فقط. المقاسات المعروضة أمثلة توضيحية. صور التشكيلة من مشروع نَسْج، وصور المنتجات الأخرى من DummyJSON وصور حملة الشتاء من Unsplash.</div></div>`;
+ <div class="footnote">نَسْج | NASJ • نسخة تجريبية • بيانات المنتجات والبائعين والتقييمات والأسعار والعروض توضيحية. لا يتم تحصيل أموال أو إرسال طلبات للناقل. تُحفظ السلة والطلبات التجريبية في حساب ضيف مرتبط بهذا المتصفح. المقاسات المعروضة أمثلة توضيحية. صور التشكيلة من مشروع نَسْج، وصور المنتجات الأخرى من DummyJSON وصور حملة الشتاء من Unsplash.</div></div>`;
   }
   function dialog(t, s, cl = "") {
     pop.className = cl;
@@ -710,15 +793,15 @@ export function mountStore(root, collection, storeData = null) {
     }
     if (prev) prev.qty += n;
     else db.cart.push({ id: p.id, size, qty: n });
-    save();
+    syncBasket();
     header();
     return true;
   }
   function totals(cart = db.cart, protect = false) {
-    const goods = cart.reduce((sum, i) => sum + R(i.id).price * i.qty, 0),
+    const goods = cart.reduce((sum, i) => sum + Math.round(R(i.id).price * 100) * i.qty, 0) / 100,
       ship = new Set(cart.map(i => R(i.id).seller)).size * 25,
       fee = protect && goods ? 5 : 0;
-    return { goods, ship, fee, total: goods + ship + fee };
+    return { goods, ship, fee, total: Math.round((goods + ship + fee) * 100) / 100 };
   }
   function summary(b) {
     return (
@@ -776,6 +859,7 @@ export function mountStore(root, collection, storeData = null) {
  <label>مدينة التوصيل<select name="city" class="full">${cityOptions()}</select></label><p class="muted">عنوان تجريبي • التوصيل إلى الباب خلال يومين إلى 5 أيام عمل بعد الشحن.</p>
  <div><b>طريقة الدفع التجريبية</b><div class="row wrapline margin">${["مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div></div>
  <div class="info"><label class="check"><input id="protection" type="checkbox" name="protect"><span><b>حماية إضافية للطلب مقابل 5 ر.س</b>متابعة خاصة لمطالبة النقل. حقوقك النظامية محفوظة دون الاشتراك.</span></label></div>
+ <label>نتيجة محاكاة الدفع<select name="scenario" class="full"><option value="approved">قبول الدفع التجريبي</option><option value="declined">رفض الدفع واختبار إعادة المحاولة</option></select></label>
  <div id="breakdown">${summary(totals())}</div><label class="check"><input type="checkbox" required name="ok"><span>راجعت الإجمالي وأوافق على شروط الشحن والإرجاع.</span></label>
  <div class="pair">${btn("terms:ship", "الشحن", "link")}${btn("terms:return", "الإرجاع", "link")}${btn("pdf", "كامل البنود", "link")}</div><button class="primary full">تأكيد الطلب التجريبي</button>${btn("cart", "تعديل السلة", "link")}</form>`,
       "side"
@@ -783,6 +867,8 @@ export function mountStore(root, collection, storeData = null) {
   }
   function order(form) {
     if (!db.cart.length) return;
+    if (form.get("scenario") === "declined") return toast("رفض الدفع التجريبي. لم يُنشأ طلب وسلتك محفوظة.");
+    if (cloud) return placeDemo(form);
     db.city = form.get("city");
     let id = Date.now().toString().slice(-8);
     db.orders.unshift({
@@ -842,24 +928,30 @@ export function mountStore(root, collection, storeData = null) {
   function orderDetails(id) {
     let o = db.orders.find(o => o.id === id);
     if (!o) return orders();
+    const parcels = o.amount.parcels || Math.round(o.amount.ship / 25);
+    const demo = o.amount.simulation
+      ? '<div class="info stack"><b>دفع تجريبي مقبول</b><bdi>' + esc(o.amount.payment) + '</bdi>' +
+        Array.from({ length: parcels }, (_, i) => '<div class="pair">شحنة تجريبية ' + (i + 1) +
+          ' <bdi>SIM-' + o.id + '-' + (i + 1) + '</bdi></div>').join("") + '</div>'
+      : "";
     let lines = o.items
       .map(
         i =>
           '<div class="row"><div class="miniPic">' +
-          img(i.id) +
+          (R(i.id) ? img(i.id) : "") +
           '</div><div class="grow">' +
-          R(i.id).title +
+          esc(i.title || R(i.id)?.title || "منتج سابق") +
           '<div class="muted">الكمية ' +
           i.qty +
           (i.size ? " • المقاس " + esc(i.size) : "") +
           "</div></div>" +
-          price(R(i.id).price * i.qty) +
+          price((i.price ?? R(i.id)?.price ?? 0) * i.qty) +
           "</div>"
       )
       .join("");
     dialog(
       "طلب رقم " + o.id,
-      `<div class="stack"><div class="notice">محاكاة محلية لحالة الطلب • لم ينفذ دفع أو شحن حقيقي.</div><div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
+      `<div class="stack"><div class="notice">محاكاة فقط • لم يُخصم أي مبلغ ولم تُرسل شحنة حقيقية.</div>${demo}<div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
  <div class="info stack">${statuses.map((s, j) => '<div class="row ' + (j <= o.step ? "status" : "muted") + '">' + (j <= o.step ? ico("check") : '<span style="width:20px">○</span>') + s + "</div>").join("")}</div>
  ${lines}${summary(o.amount)}
  ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + " • قيد المراجعة التجريبية</b>" + esc(o.issue) + "<p>لم يرسل البلاغ لأي جهة.</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
@@ -939,8 +1031,7 @@ export function mountStore(root, collection, storeData = null) {
     sampleNotes = "",
     sampleName = "",
     samplePhone = "",
-    sampleCity = "الرياض",
-    sampleAiEnabled = false;
+    sampleCity = "الرياض";
   const DESIGN_OPTION_GROUPS = {
     silhouette: { title: ["القَصّة/الشكل العام", "Silhouette"], items: [["قصة A-line", "قصة حرف A", "A-line"], ["مستقيم", "مستقيم", "Straight"], ["حورية البحر", "حورية البحر", "Mermaid"], ["قصة إمبراطورية", "قصة إمبراطورية", "Empire waist"], ["لفّ", "قصة لفّ", "Wrap"], ["واسع", "واسع/مريح", "Relaxed"], ["غير متماثل", "غير متماثل", "Asymmetric"], ["قفطان", "قفطان", "Kaftan"]] },
     neckline: { title: ["الرقبة/الياقة", "Neckline"], items: [["دائري", "دائري", "Round"], ["V", "شكل V", "V-neck"], ["مربع", "مربع", "Square"], ["قارب", "قارب", "Boat"], ["قلب", "قلب", "Sweetheart"], ["مرتفع", "مرتفع", "High"], ["كتف مكشوف", "كتف مكشوف", "Off-shoulder"], ["هالتر", "هالتر", "Halter"]] },
@@ -1083,7 +1174,7 @@ export function mountStore(root, collection, storeData = null) {
         '<label>' + (en ? "Color notes (optional)" : "ملاحظات الألوان (اختياري)") + '<textarea class="field full" name="designColorNotes" maxlength="400" rows="3" placeholder="' + (en ? "Describe the exact shades, contrast, order, or where each color should appear…" : "اكتبي الدرجات الدقيقة، التباين، ترتيب الألوان، أو مكان ظهور كل لون…") + '"></textarea></label>' +
         '<div class="sample-design-groups"><h4>' + (en ? "Design features (optional)" : "خصائص التصميم (اختياري)") + "</h4>" + groups + "</div>" +
         '<label>' + (en ? "Reference design file (optional, private to Nasj administration)" : "إرفاق رسم أو صورة مرجعية (اختياري، خاص بإدارة نَسْج)") + '<input class="field full" type="file" name="designFile" accept="image/jpeg,image/png,image/webp,image/avif,application/pdf"><small class="muted">' + (en ? "JPG, PNG, WebP, AVIF or PDF · maximum 6 MB. The file is stored privately and is not sent to AI." : "JPG أو PNG أو WebP أو AVIF أو PDF · حتى 6 ميغابايت. يُحفظ الملف بشكل خاص ولا يُرسل إلى الذكاء الاصطناعي.") + "</small></label>" +
-        '<div class="sample-design-ai"><button type="button" id="sampleAiButton" data-do="sampleAi" class="secondary" disabled>' + (en ? "Prepare designer brief with AI" : "إعداد موجز للمصمم بالذكاء الاصطناعي") + '</button><p id="sampleAIStatus" class="muted">' + (en ? "AI is optional and only receives design text/options, never the file or contact details." : "الميزة اختيارية؛ يصل للذكاء الاصطناعي وصف التصميم وخياراته فقط، ولا يصل المرفق أو بيانات التواصل.") + '</p><textarea id="sampleAIBrief" name="aiBrief" class="field full" rows="3" maxlength="1200" readonly aria-label="' + (en ? "AI designer brief" : "موجز التصميم المساعد") + '"></textarea><small class="muted">' + (en ? "A design aid, not a guarantee of fabric or production results." : "موجز مساعد للمصمم، وليس ضمانًا لتطابق الخامة أو التنفيذ.") + "</small></div>" +
+        '<div class="sample-design-ai"><button type="button" id="sampleAiButton" data-do="sampleAi" class="secondary">' + (en ? "Prepare design brief" : "صياغة مواصفات التصميم") + '</button><p id="sampleAIStatus" class="muted" role="status">' + (en ? "A free local assistant uses your selections on this device." : "مساعد مجاني يصوغ الموجز من اختياراتك على هذا الجهاز.") + '</p><textarea id="sampleAIBrief" name="aiBrief" class="field full" rows="5" maxlength="1200" aria-label="' + (en ? "Designer brief" : "موجز التصميم المساعد") + '"></textarea></div>' +
         '<label>' + (en ? "Additional notes (optional)" : "ملاحظات إضافية (اختياري)") + '<textarea class="field full" name="sampleNotes" maxlength="400" rows="3">' + esc(sampleNotes) + "</textarea></label>" +
         '<label>' + (en ? "Your name" : "الاسم") + '<input class="field full" name="customerName" required minlength="2" maxlength="120" autocomplete="name" value="' + esc(sampleName) + '"></label><label>' +
         (en ? "Mobile number" : "رقم التواصل") + '<input class="field full" name="customerPhone" type="tel" inputmode="tel" required maxlength="24" autocomplete="tel" placeholder="05xxxxxxxx" value="' + esc(samplePhone) + '"></label><label>' +
@@ -1092,23 +1183,6 @@ export function mountStore(root, collection, storeData = null) {
         btn("sampleBack", en ? "Back" : "رجوع", "link") + '<button type="submit" class="primary">' + (en ? "Send request" : "إرسال الطلب") + "</button></div></form>",
       "sampleModal sampleDetails"
     );
-    sampleAiEnabled = false;
-    void refreshSampleAiStatus();
-  }
-  async function refreshSampleAiStatus() {
-    const button = $("#sampleAiButton");
-    if (!button) return;
-    try {
-      const response = await fetch("/api/design-ai/status", { credentials: "same-origin" });
-      const result = await response.json().catch(() => ({}));
-      sampleAiEnabled = Boolean(response.ok && result.enabled);
-    } catch { sampleAiEnabled = false; }
-    const current = $("#sampleAiButton");
-    if (current) current.disabled = !sampleAiEnabled;
-    const status = $("#sampleAIStatus");
-    if (status && !sampleAiEnabled) status.textContent = language === "en"
-      ? "AI brief service is not configured yet; you can still send your design to the designer."
-      : "خدمة إعداد الموجز غير مفعّلة بعد؛ يمكنك إرسال التصميم للمصمم مباشرة.";
   }
   function selectedDesignOptions(data) {
     return Object.fromEntries(Object.keys(DESIGN_OPTION_GROUPS).map(key => [key, data.getAll("designOption_" + key).map(value => String(value))]));
@@ -1127,29 +1201,38 @@ export function mountStore(root, collection, storeData = null) {
       ? [...selected.map(value => '<span class="sample-color-pill"><i class="color-swatch" style="--swatch:' + (designColors.find(item => item[0] === value)?.[3] || "#6b7280") + '"></i>' + esc(value) + '</span>'), customValue ? '<span class="sample-color-pill"><i class="color-swatch" style="--swatch:' + customValue + '"></i>لون مخصص ' + esc(customValue) + '</span>' : ""].join("")
       : (language === "en" ? "Selected colors will appear here." : "ستظهر الألوان المختارة هنا.");
   }
-  async function generateSampleBrief() {
-    const form = $("#sampleForm"), button = $("#sampleAiButton");
-    if (!form || !button || !sampleAiEnabled) return;
-    const data = new FormData(form), designDescription = String(data.get("designDescription") || "").trim();
-    if (designDescription.length < 10) return toast(language === "en" ? "Describe the design first." : "اكتبي وصف التصميم أولًا.");
-    button.disabled = true;
-    button.textContent = language === "en" ? "Preparing…" : "جارٍ إعداد الموجز…";
-    try {
-      const response = await fetch("/api/design-ai/brief", {
-        method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId: garment, designDescription, designColor: selectedDesignColor(data), designFabric: String(data.get("designFabricOther") || data.get("designFabric") || "").trim(), designOptions: selectedDesignOptions(data) }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || (language === "en" ? "AI brief is unavailable." : "الموجز الذكي غير متاح الآن."));
-      const brief = $("#sampleAIBrief");
-      if (brief) brief.value = result.brief || "";
-      toast(language === "en" ? "Designer brief prepared." : "تم إعداد موجز التصميم.");
-    } catch (error) {
-      toast(error instanceof Error ? error.message : (language === "en" ? "AI brief is unavailable." : "الموجز الذكي غير متاح الآن."));
-    } finally {
-      const current = $("#sampleAiButton");
-      if (current) { current.disabled = !sampleAiEnabled; current.textContent = language === "en" ? "Prepare designer brief with AI" : "إعداد موجز للمصمم بالذكاء الاصطناعي"; }
+  function generateSampleBrief() {
+    const form = $("#sampleForm"), brief = $("#sampleAIBrief");
+    if (!form || !brief) return;
+    const data = new FormData(form), en = language === "en";
+    const item = garments.find(g => g.id === garment);
+    if (!item) return;
+    const readText = key => String(data.get(key) || "").trim();
+    const size = readText("sampleSize");
+    if (!size) return toast(en ? "Choose a size first." : "اختاري المقاس أولًا.");
+    const fabric = [readText("designFabric"), readText("designFabricOther")].filter(Boolean);
+    const primary = readText("designPrimaryColor");
+    const colorName = v => designColors.find(row => row[0] === v)?.[en ? 2 : 1] || v;
+    const extra = data.getAll("designColors").filter(v => v !== primary).map(colorName);
+    if (data.get("designCustomColorEnabled")) extra.push(readText("designCustomColor").toUpperCase());
+    const details = [
+      en ? "Sample of " + item.en + " in size " + size + "." : "المطلوب عيّنة من " + item.ar + " بمقاس " + size + ".",
+      fabric.length && (en ? "Fabric: " : "الخامة المطلوبة ") + fabric.join(en ? ", " : "، "),
+      primary && (en ? "Primary color: " : "اللون الأساسي ") + colorName(primary),
+      extra.length && (en ? "Accent colors: " : "الألوان الإضافية ") + extra.join(en ? ", " : "، "),
+      readText("designColorOther"), readText("designColorNotes")
+    ];
+    for (const [key, values] of Object.entries(selectedDesignOptions(data))) {
+      const g = DESIGN_OPTION_GROUPS[key];
+      if (values.length) details.push(g.title[en ? 1 : 0] + " — " +
+        values.map(v => g.items.find(row => row[0] === v)?.[en ? 2 : 1] || v).join(en ? ", " : "، "));
     }
+    details.push(readText("designDescription"), readText("sampleNotes"));
+    const text = details.filter(Boolean).join("\n");
+    brief.value = text.slice(0, 1200);
+    $("#sampleAIStatus").textContent = text.length > 1200
+      ? (en ? "Brief shortened to 1,200 characters. Review it before sending." : "اختصرنا الموجز إلى ١٢٠٠ حرف. راجعيه قبل الإرسال.")
+      : (en ? "Prepared on this device. You can edit the brief." : "تم إعداد الموجز على جهازك. يمكنك تعديله قبل الإرسال.");
   }
   async function saveSample(data) {
     const s = data.get("sampleSize");
@@ -1185,8 +1268,8 @@ export function mountStore(root, collection, storeData = null) {
         body: JSON.stringify({ productId: garment, size: s, notes, designDescription, designColor: selectedDesignColor(data), designPrimaryColor: String(data.get("designPrimaryColor") || "").trim().slice(0, 80), designFabric, designOptions: selectedDesignOptions(data), aiBrief, designUploadToken, designFileName, customerName, customerPhone, customerCity }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || (language === "en" ? "Could not send the sample request." : "تعذر إرسال طلب العينة."));
-      db.samples = [{ id: garment, size: s, notes }, ...(db.samples || [])];
+      if (!response.ok || !Number.isSafeInteger(result.id)) throw new Error(result.error || (language === "en" ? "Could not send the sample request." : "تعذر إرسال طلب العينة."));
+      db.samples = [{ id: garment, reference: result.id, size: s, notes }, ...(db.samples || [])];
       save();
       toast(language === "en" ? "Sample request sent to Nasj." : "تم إرسال طلب العينة إلى إدارة نَسْج.");
       sampleList();
@@ -1216,17 +1299,19 @@ export function mountStore(root, collection, storeData = null) {
               ) +
               " · " +
               esc(d.size) +
+              (Number.isSafeInteger(d.reference) ? " · #" + d.reference : "") +
               "</b><p>" +
               esc(d.notes) +
               "</p></div></div>"
           )
           .join("") ||
-          "<p>" + (en ? "No drafts yet." : "لا توجد مسودات بعد.") + "</p>") +
+          "<p>" + (en ? "No requests yet." : "لا توجد طلبات بعد.") + "</p>") +
         btn("sample", en ? "New sample" : "طلب عيّنة جديدة", "primary") +
         "</div>"
     );
   }
   function choose(code, el) {
+    if (placing && /^(add|buy|quick|plus|minus|remove|like|checkout):?/.test(code)) return;
     const [a, k, n] = code.split(":"),
       id = +k;
     switch (a) {
@@ -1320,7 +1405,7 @@ export function mountStore(root, collection, storeData = null) {
       case "like": {
         const liked = db.fav.includes(id);
         db.fav = liked ? db.fav.filter(v => v !== id) : [id, ...db.fav];
-        save();
+        syncBasket();
         header();
         root.querySelectorAll('[data-do="like:' + id + '"]').forEach(b => {
           b.classList.toggle("liked", !liked);
@@ -1373,7 +1458,7 @@ export function mountStore(root, collection, storeData = null) {
           $("#qty").innerHTML = stepper("item", qty);
         } else {
           db.cart[id].qty = val;
-          save();
+          syncBasket();
           header();
           cart();
         }
@@ -1381,7 +1466,7 @@ export function mountStore(root, collection, storeData = null) {
       }
       case "remove":
         db.cart.splice(id, 1);
-        save();
+        syncBasket();
         header();
         cart();
         break;
@@ -1404,15 +1489,13 @@ export function mountStore(root, collection, storeData = null) {
         break;
       case "advance": {
         let o = db.orders.find(o => o.id === k);
-        if (o && !o.issue && o.step < 7) o.step++;
-        save();
-        orderDetails(k);
+        if (o && !o.issue && o.step < 7) return updateOrder(o, { step: o.step + 1 });
         break;
       }
       case "dispute":
         dialog(
           "اعتراض على الطلب " + k,
-          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيحفظ البلاغ كتجربة محلية.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
+          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيحفظ البلاغ ضمن الطلب التجريبي.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
         );
         break;
       case "terms":
@@ -1572,14 +1655,10 @@ export function mountStore(root, collection, storeData = null) {
         toast("تم الحفظ على هذا الجهاز");
         break;
       case "pay":
-        order(data);
-        break;
+        return order(data);
       case "issue": {
         const o = db.orders.find(o => o.id === form.dataset.key);
-        o.issue = data.get("reason") + " — " + data.get("text");
-        save();
-        orderDetails(o.id);
-        break;
+        return updateOrder(o, { issue: data.get("reason") + " — " + data.get("text") });
       }
       case "sell":
         db.drafts.unshift(Object.fromEntries(data));
@@ -1697,6 +1776,10 @@ export function mountStore(root, collection, storeData = null) {
   );
   footer();
   render();
+  const restoration = cloud ? restoreGuest() : Promise.resolve();
+  if (window.location?.pathname === "/sample-request") {
+    openSample(Number(new URLSearchParams(window.location.search).get("product")));
+  }
   return () => {
     controller.abort();
     clearTimeout(timer);
