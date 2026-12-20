@@ -1,4 +1,4 @@
-export type Category = "ملابس أطفال" | "أزياء نساء" | "أزياء رجال" | "أحذية";
+export type Category = "ملابس أطفال" | "أزياء نساء" | "أزياء رجال";
 
 export type Product = {
   id: string;
@@ -118,49 +118,6 @@ export const products: Product[] = [
     seller: "أناقة الرجال",
     origin: "تركيا",
     image: "/products/mens-outfit.webp",
-    condition: "جديد",
-  },
-  {
-    id: "p8",
-    name: "حذاء أطفال خفيف بخطوات مريحة",
-    category: "أحذية",
-    subcategory: "أحذية أطفال",
-    sizeNote: "مقاسات متنوعة",
-    price: 129,
-    rating: "4.8",
-    reviews: 39,
-    seller: "خطوة صغيرة",
-    origin: "تركيا",
-    image: "/products/kids-shoes.webp",
-    condition: "جديد",
-  },
-  {
-    id: "p9",
-    name: "حذاء نسائي أنيق للمناسبات",
-    category: "أحذية",
-    subcategory: "أحذية نسائية",
-    sizeNote: "مقاسات متنوعة",
-    price: 179,
-    was: 219,
-    rating: "4.7",
-    reviews: 21,
-    seller: "خطوة أنثوية",
-    origin: "مصر",
-    image: "/products/womens-shoes.webp",
-    condition: "جديد",
-  },
-  {
-    id: "p10",
-    name: "حذاء رجالي رياضي للاستخدام اليومي",
-    category: "أحذية",
-    subcategory: "أحذية رجالية",
-    sizeNote: "مقاسات متنوعة",
-    price: 219,
-    rating: "4.9",
-    reviews: 35,
-    seller: "خطوة الرجل",
-    origin: "تركيا",
-    image: "/products/mens-shoes.webp",
     condition: "جديد",
   },
 ];

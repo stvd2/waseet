@@ -8,7 +8,7 @@ import { invokeLLM, listLLMModels } from "./_core/llm.js";
 import { catalog as legacyCatalog, photoCounts } from "../client/src/storefront/inventory.js";
 import { products as nasjProducts } from "../client/src/lib/catalog.js";
 
-const CATEGORY_SEED = ["إلكترونيات", "الجوالات", "الأحذية", "العطور", "الحقائب", "الساعات", "المنزل", "أزياء رجالية", "الرياضة", "الجمال", "أزياء نسائية", "ملابس أطفال"];
+const CATEGORY_SEED = ["ملابس رجالية", "ملابس نسائية", "ملابس أطفال", "أقمشة وخامات", "قمصان وبلوزات", "فساتين وأطقم", "معاطف وجاكيتات", "ملابس رياضية", "ملابس منزلية", "مستلزمات الخياطة", "عروض نَسْج", "تفصيل حسب الطلب"];
 const COOKIE = "nasj_owner_session";
 const SESSION_SECONDS = 12 * 60 * 60;
 const ALLOWED_IMAGE_TYPES = new Map([

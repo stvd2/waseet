@@ -23,6 +23,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   const counts = photoCounts.slice();
   const localPics = [
     ...catalog.map((_, i) => "/catalog/p" + i + (i < 40 ? ".webp" : ".avif")),
+    ...Array(Math.max(0, 45 - catalog.length)).fill(""),
     ...collection.map(p => p.image),
   ];
   const $ = s => root.querySelector(s);
@@ -116,18 +117,18 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   reducedMotion?.addEventListener?.("change", changeLogo, { signal });
 
   const cats = [
-    "إلكترونيات",
-    "الجوالات",
-    "الأحذية",
-    "العطور",
-    "الحقائب",
-    "الساعات",
-    "المنزل",
-    "أزياء رجالية",
-    "الرياضة",
-    "الجمال",
-    "أزياء نسائية",
+    "ملابس رجالية",
+    "ملابس نسائية",
     "ملابس أطفال",
+    "أقمشة وخامات",
+    "قمصان وبلوزات",
+    "فساتين وأطقم",
+    "معاطف وجاكيتات",
+    "ملابس رياضية",
+    "ملابس منزلية",
+    "مستلزمات الخياطة",
+    "عروض نَسْج",
+    "تفصيل حسب الطلب",
   ];
   const cities = [
     "الرياض",
@@ -152,17 +153,18 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     "سكاكا",
   ];
   const sellers = [
-    "متجر التقنية",
-    "جوّال بلس",
-    "خطوة رياضية",
-    "دار العطور",
-    "حقيبة",
-    "وقت وأناقة",
-    "بيتي",
-    "الزي العصري",
-    "الملعب",
-    "لمسة جمال",
-    "دار الأزياء",
+    "نَسْج للملابس الرجالية",
+    "نَسْج للملابس النسائية",
+    "نَسْج لملابس الأطفال",
+    "نَسْج للأقمشة والخامات",
+    "دار القمصان",
+    "دار الفساتين",
+    "دار المعاطف",
+    "نَسْج الرياضي",
+    "نَسْج المنزلي",
+    "مستلزمات نَسْج",
+    "عروض نَسْج",
+    "تفصيل نَسْج",
   ];
   const suppliedCategories = Array.isArray(storeData?.categories) ? storeData.categories : null;
   const visibleCategoryIds = new Set(suppliedCategories ? suppliedCategories.map(item => item.id) : cats.map((_, i) => i));
@@ -208,7 +210,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   const nasjIDs = collection.map((n, i) => {
     const id = 45 + i,
       cat = [11, 11, 10, 10, 10, 10, 7, 2, 2, 2][i];
-    records.push({
+    records[id] = {
       id,
       brand: n.seller,
       title: n.name,
@@ -230,8 +232,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       stars: n.rating,
       count: n.reviews,
       used: false,
-    });
-    counts.push(1);
+    };
+    counts[id] = 1;
     return id;
   });
   const suppliedProducts = Array.isArray(storeData?.products) ? storeData.products : null;

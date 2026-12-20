@@ -99,14 +99,14 @@ describe("NASJ storefront", () => {
     const header = find("#top").innerHTML;
     expect(header).toContain("/brand/nasj.png");
     expect(header).not.toContain("nasjType");
-    expect(find("#main").innerHTML.match(/class="card"/g)).toHaveLength(8);
+    expect(find("#main").innerHTML.match(/class="card"/g)).toHaveLength(3);
     act("all");
     const grid = find("#main").innerHTML;
-    expect(grid.match(/class="card"/g)).toHaveLength(55);
+    expect(grid.match(/class="card"/g)).toHaveLength(18);
     const paths = [...grid.matchAll(/<img [^>]*src="([^"]+)"/g)].map(
       match => match[1]
     );
-    expect(new Set(paths).size).toBe(55);
+    expect(new Set(paths).size).toBe(18);
     for (const src of [
       ...paths,
       "/catalog/p45.avif",
@@ -123,7 +123,7 @@ describe("NASJ storefront", () => {
   it("searches by origin and escapes text in results", () => {
     const { find, submit } = setup();
     submit("search", { query: "تركيا" });
-    expect(find("#main").innerHTML.match(/class="card"/g)).toHaveLength(6);
+    expect(find("#main").innerHTML.match(/class="card"/g)).toHaveLength(4);
     submit("search", { query: "<b>اختبار</b>" });
     expect(find("#main").innerHTML).not.toContain("<b>اختبار</b>");
   });
