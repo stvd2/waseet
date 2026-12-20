@@ -1,6 +1,7 @@
 import { catalog, photoCounts } from "./inventory.js";
 import { policies } from "./policies.js";
 import { restoreStore } from "./storage.js";
+import { applyAdmin, isVisible, loadAdmin } from "./admin.js";
 const media = {
   logo: "/brand/nasj.png",
   cover: "/catalog/p45.avif",
@@ -8,7 +9,7 @@ const media = {
 };
 
 /** Create one store session. Unmounting must also detach browser event handlers. */
-export function mountStore(root, collection, cloud) {
+export function mountStore(root, collection) {
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (type, callback, capture = false) =>
@@ -222,31 +223,13 @@ export function mountStore(root, collection, cloud) {
     counts.push(1);
     return id;
   });
-  let catalogReady = false;
-  async function refreshCatalog() {
-    const rows = await cloud.catalog();
-    if (signal.aborted) return;
-    if (rows.length !== records.length || rows.some((p, i) => p.id !== i))
-      throw Error("CATALOG_MISMATCH");
-    for (const row of rows) {
-      const p = records[row.id];
-      Object.assign(p, {
-        title: esc(row.title),
-        brand: esc(row.brand),
-        seller: esc(row.seller),
-        cat: row.cat,
-        price: row.price,
-        before: row.was,
-        off: Math.round((1 - row.price / row.was) * 100),
-        options: row.sizes.filter(Boolean),
-      });
-    }
-    catalogReady = true;
-    if (!pop.open && detailId === null && !$(".search input")?.value) render();
-  }
+  const admin = loadAdmin();
+  const extraIDs = applyAdmin(records, cats, admin, records.length);
+  extraIDs.forEach(id => { counts.push(1); localPics[id] = records[id].adminImage || ""; });
   const oldPrice = p => (p.off ? "<del>" + money(p.before) + " ر.س</del>" : "");
   const R = id => records[+id];
   const photo = (id, k = 1) =>
+    records[+id]?.adminImage ? records[+id].adminImage :
     k === 1 || k === "thumbnail" || Number(id) >= 40
       ? localPics[id]
       : "https://cdn.dummyjson.com/product-images/" +
@@ -277,62 +260,6 @@ export function mountStore(root, collection, cloud) {
     }
   }
   const pop = $("#pop");
-  const pendingKey = "nasj.pending.basket";
-  const checkoutKey = "nasj.pending.checkout";
-  let changed = false,
-    writing = Promise.resolve(),
-    paying = false,
-    changing = false;
-  let retryOrder = null;
-  function syncBasket() {
-    save();
-    if (!cloud) return;
-    changed = true;
-    const snapshot = JSON.stringify({ cart: db.cart, fav: db.fav });
-    try {
-      localStorage.setItem(pendingKey, snapshot);
-    } catch {}
-    writing = writing
-      .then(async () => {
-        await cloud.save(JSON.parse(snapshot));
-        if (localStorage.getItem(pendingKey) === snapshot)
-          localStorage.removeItem(pendingKey);
-      })
-      .catch(() => {
-        if (!signal.aborted)
-          toast("تعذّرت المزامنة. تغييرات السلة والمفضلة محفوظة على الجهاز.");
-      });
-  }
-  async function restoreCloud() {
-    const previous = await cloud.restore();
-    if (signal.aborted) return;
-    if (!changed) {
-      if (localStorage.getItem(pendingKey)) syncBasket();
-      else if (previous?.basket) Object.assign(db, previous.basket);
-    }
-    if (previous && !paying && !changing && !changed) {
-      const historic = db.orders.filter(o => !o.cloud);
-      db.orders = [
-        ...previous.orders,
-        ...historic.filter(o => !previous.orders.some(r => r.id === o.id)),
-      ];
-    }
-    save();
-    if (!pop.open && detailId === null && !$(".search input")?.value) render();
-  }
-  async function changeOrder(o, patch) {
-    if (!o || changing) return;
-    changing = true;
-    try {
-      Object.assign(o, o.cloud ? await cloud.update(o.id, patch) : patch);
-      save();
-      if (!signal.aborted) orderDetails(o.id);
-    } catch {
-      toast("تعذّر تحديث الطلب. حاول مرة أخرى.");
-    } finally {
-      changing = false;
-    }
-  }
   let q = "",
     cat = -1,
     sort = "relevance",
@@ -466,6 +393,7 @@ export function mountStore(root, collection, cloud) {
   function filtered() {
     let list = records.filter(
       p =>
+        isVisible(p, admin) &&
         (cat === -1 || p.cat === cat) &&
         (!q || matches(p, q)) &&
         (!onlyNew || !p.used) &&
@@ -477,7 +405,7 @@ export function mountStore(root, collection, cloud) {
       view === "nasj"
         ? nasjIDs
         : view === "all"
-          ? [...nasjIDs, ...catalog.map((_, i) => i)]
+          ? [...extraIDs, ...nasjIDs, ...catalog.map((_, i) => i)]
           : view === "fav"
             ? db.fav
             : view === "history"
@@ -558,6 +486,7 @@ export function mountStore(root, collection, cloud) {
       "</select>";
     const allowed = records.filter(
       p =>
+        isVisible(p, admin) &&
         (cat === -1 || p.cat === cat) &&
         (!q || matches(p, q)) &&
         (view !== "winter" || winterIDs.includes(p.id)) &&
@@ -631,8 +560,7 @@ export function mountStore(root, collection, cloud) {
   }
 
   const sizes = p =>
-    p.options ??
-    (p.cat === 11
+    p.cat === 11
       ? ["2–3", "4–5", "6–7", "8–9"]
       : p.id === 52
         ? ["26", "27", "28", "29", "30"]
@@ -642,7 +570,7 @@ export function mountStore(root, collection, cloud) {
             : ["40", "41", "42", "43", "44", "45"]
           : [7, 10].includes(p.cat)
             ? ["S", "M", "L", "XL"]
-            : []);
+            : [];
   function stepper(key, n) {
     return (
       '<div class="num">' +
@@ -751,7 +679,7 @@ export function mountStore(root, collection, cloud) {
     }
     if (prev) prev.qty += n;
     else db.cart.push({ id: p.id, size, qty: n });
-    syncBasket();
+    save();
     header();
     return true;
   }
@@ -813,7 +741,7 @@ export function mountStore(root, collection, cloud) {
     if (!db.cart.length) return cart();
     dialog(
       "مراجعة الطلب",
-      `<form class="stack" id="pay"><div class="notice">يُحفظ الطلب التجريبي في حساب الضيف لهذا المتصفح. لا تدخل أي بيانات بنكية أو عنوان شخصي. لن تخصم أي أموال.</div>
+      `<form class="stack" id="pay"><div class="notice">تجربة شراء فقط. لا تدخل أي بيانات بنكية أو عنوان شخصي. لن تخصم أي أموال.</div>
  <label>مدينة التوصيل<select name="city" class="full">${cityOptions()}</select></label><p class="muted">عنوان تجريبي • التوصيل إلى الباب خلال يومين إلى 5 أيام عمل بعد الشحن.</p>
  <div><b>طريقة الدفع التجريبية</b><div class="row wrapline margin">${["مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div></div>
  <div class="info"><label class="check"><input id="protection" type="checkbox" name="protect"><span><b>حماية إضافية للطلب مقابل 5 ر.س</b>متابعة خاصة لمطالبة النقل. حقوقك النظامية محفوظة دون الاشتراك.</span></label></div>
@@ -822,77 +750,7 @@ export function mountStore(root, collection, cloud) {
       "side"
     );
   }
-  async function placeOrder(form) {
-    if (paying || !db.cart.length) return;
-    paying = true;
-    const items = db.cart.map(({ id, size, qty }) => ({ id, size, qty }));
-    const city = form.get("city"),
-      method = form.get("method"),
-      protect = !!form.get("protect");
-    const total = totals(items, protect).total;
-    const key = JSON.stringify([items, city, method, protect, total]);
-    const submit = $("#pay button[type=submit]") || $("#pay .primary");
-    if (submit) {
-      submit.disabled = true;
-      submit.textContent = "جارٍ حفظ الطلب…";
-    }
-    try {
-      if (!catalogReady) await refreshCatalog();
-      if (signal.aborted) return;
-      if (totals(items, protect).total !== total) {
-        checkout();
-        toast("تغيّرت الأسعار. راجع الإجمالي قبل التأكيد.");
-        return;
-      }
-      if (!retryOrder) {
-        try {
-          retryOrder = JSON.parse(localStorage.getItem(checkoutKey));
-        } catch {}
-      }
-      if (retryOrder?.key !== key)
-        retryOrder = { key, id: crypto.randomUUID() };
-      try {
-        localStorage.setItem(checkoutKey, JSON.stringify(retryOrder));
-      } catch {}
-      await writing;
-      const saved = await cloud.checkout(
-        retryOrder.id,
-        items,
-        city,
-        method,
-        protect,
-        total
-      );
-      db.orders = [saved, ...db.orders.filter(r => r.id !== saved.id)];
-      db.city = city;
-      db.cart = [];
-      changed = true;
-      retryOrder = null;
-      try {
-        localStorage.removeItem(checkoutKey);
-        localStorage.removeItem(pendingKey);
-      } catch {}
-      save();
-      if (!signal.aborted) {
-        header();
-        orderDetails(saved.id);
-      }
-    } catch (error) {
-      if (signal.aborted) return;
-      if (error.message === "PRICE_CHANGED") {
-        catalogReady = false;
-        toast("تغيّرت الأسعار. حدّث الصفحة وراجع المبلغ.");
-      } else toast("لم نتلقَّ تأكيد الحفظ. سلتك محفوظة ويمكنك إعادة المحاولة.");
-    } finally {
-      paying = false;
-      if (submit) {
-        submit.disabled = false;
-        submit.textContent = "تأكيد الطلب التجريبي";
-      }
-    }
-  }
   function order(form) {
-    if (cloud) return placeOrder(form);
     if (!db.cart.length) return;
     db.city = form.get("city");
     let id = Date.now().toString().slice(-8);
@@ -964,13 +822,13 @@ export function mountStore(root, collection, cloud) {
           i.qty +
           (i.size ? " • المقاس " + esc(i.size) : "") +
           "</div></div>" +
-          price((i.price ?? R(i.id).price) * i.qty) +
+          price(R(i.id).price * i.qty) +
           "</div>"
       )
       .join("");
     dialog(
       "طلب رقم " + o.id,
-      `<div class="stack"><div class="notice">محاكاة لحالة الطلب • لم ينفذ دفع أو شحن حقيقي.</div><div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
+      `<div class="stack"><div class="notice">محاكاة محلية لحالة الطلب • لم ينفذ دفع أو شحن حقيقي.</div><div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
  <div class="info stack">${statuses.map((s, j) => '<div class="row ' + (j <= o.step ? "status" : "muted") + '">' + (j <= o.step ? ico("check") : '<span style="width:20px">○</span>') + s + "</div>").join("")}</div>
  ${lines}${summary(o.amount)}
  ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + " • قيد المراجعة التجريبية</b>" + esc(o.issue) + "<p>لم يرسل البلاغ لأي جهة.</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
@@ -1043,17 +901,168 @@ export function mountStore(root, collection, cloud) {
     [46, "فستان أطفال", "Girls’ dress"],
     [41, "معطف", "Coat"],
   ].map(([id, ar, en]) => ({ id, ar, en, image: photo(id) }));
+  let garment = null,
+    language = "ar",
+    sampleSize = "",
+    sampleNotes = "";
+  const optionName = (item, language) => item[language];
   const sampleShirt =
     '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3-6 3 2 5 3-1v11h10V10l3 1 2-5-6-3c0 4-8 4-8 0Z"/></svg>';
   function openSample(id) {
-    const query = garments.some(item => item.id === id) ? "?product=" + id : "";
-    window.location.assign("/sample-request" + query);
+    garment = garments.some(it => it.id === id) ? id : null;
+    sampleSize = "";
+    sampleNotes = "";
+    sampleStep();
+  }
+  function sampleStep() {
+    const en = language === "en",
+      t = en
+        ? {
+            product: "Choose a garment",
+            productHint: "Select one style for your sample.",
+          }
+        : {
+            product: "اختر القطعة",
+            productHint: "حدّد قطعة واحدة لطلب عيّنة منها.",
+          };
+    const cards = garments
+      .map(
+        item =>
+          '<button type="button" data-do="garment:' +
+          item.id +
+          '" class="sample-v2-product ' +
+          (garment === item.id ? "selected" : "") +
+          '" aria-pressed="' +
+          (garment === item.id) +
+          '"><span class="sample-v2-product-image"><img src="' +
+          item.image +
+          '" alt="" loading="lazy"></span><span>' +
+          optionName(item, language) +
+          "</span>" +
+          (garment === item.id ? "<i>" + ico("check") + "</i>" : "") +
+          "</button>"
+      )
+      .join("");
+    const inner =
+      '<div dir="' +
+      (en ? "ltr" : "rtl") +
+      '" lang="' +
+      language +
+      '" class="stack sample-v2"><div class="pair"><h3 class="row"><b>1</b>' +
+      sampleShirt +
+      t.product +
+      "</h3>" +
+      btn("sampleLang", en ? "العربية" : "English", "link") +
+      '</div><p class="muted">' +
+      t.productHint +
+      '</p><div class="sample-v2-products" role="group" aria-label="' +
+      t.product +
+      '">' +
+      cards +
+      '</div><div class="pair">' +
+      btn("samples", en ? "My drafts" : "مسودات العينات", "link") +
+      '<button type="button" data-do="sampleNext" class="primary" ' +
+      (garment === null ? "disabled" : "") +
+      ">" +
+      (en ? "Continue" : "متابعة") +
+      "</button></div></div>";
+    dialog(en ? "Sample request" : "طلب عيّنة", inner, "sampleModal");
+  }
+  function pickGarment(id) {
+    if (!garments.some(item => item.id === id)) return;
+    if (garment !== id) sampleSize = "";
+    garment = id;
+    root.querySelectorAll(".sample-v2-product").forEach(b => {
+      const yes = b.dataset.do === "garment:" + id;
+      b.classList.toggle("selected", yes);
+      b.setAttribute("aria-pressed", String(yes));
+      b.querySelector("i")?.remove();
+      if (yes) b.insertAdjacentHTML("beforeend", "<i>" + ico("check") + "</i>");
+    });
+    const next = $('[data-do="sampleNext"]');
+    if (next) next.disabled = false;
+  }
+  function sampleNext() {
+    const item = garments.find(it => it.id === garment);
+    if (!item) return;
+    const en = language === "en",
+      p = R(garment),
+      options = sizes(p)
+        .map(
+          v =>
+            "<option " +
+            (v === sampleSize ? "selected" : "") +
+            ">" +
+            v +
+            "</option>"
+        )
+        .join("");
+    dialog(
+      en ? "Sample request" : "طلب عيّنة",
+      '<form id="sampleForm" dir="' +
+        (en ? "ltr" : "rtl") +
+        '" class="stack sample-v2"><h3 class="row"><b>2</b>' +
+        (en ? "Sample details" : "مواصفات العيّنة") +
+        '</h3><div class="row"><div class="miniPic">' +
+        img(garment) +
+        "</div><b>" +
+        optionName(item, language) +
+        "</b></div><label>" +
+        (p.cat === 11
+          ? en
+            ? "Age in years"
+            : "العمر بالسنوات"
+          : en
+            ? "Size"
+            : "المقاس") +
+        '<select required class="field full" name="sampleSize"><option value="">' +
+        (en ? "Select" : "اختر") +
+        "</option>" +
+        options +
+        "</select></label><label>" +
+        (en
+          ? "Fabric, colour or other notes (optional)"
+          : "الخامة واللون وأي ملاحظات إضافية (اختياري)") +
+        '<textarea class="field full" name="sampleNotes" maxlength="400" rows="3">' +
+        esc(sampleNotes) +
+        '</textarea></label><p class="muted">' +
+        (en
+          ? "Saved in this browser only. No request is sent to a factory."
+          : "تُحفظ المسودة في هذا المتصفح فقط، ولن تُرسل إلى المصنع.") +
+        '</p><div class="pair">' +
+        btn("sampleBack", en ? "Back" : "رجوع", "link") +
+        '<button type="submit" class="primary">' +
+        (en ? "Save draft" : "حفظ المسودة") +
+        "</button></div></form>",
+      "sampleModal sampleDetails"
+    );
+  }
+  function saveSample(data) {
+    const s = data.get("sampleSize");
+    if (!garments.some(g => g.id === garment) || !sizes(R(garment)).includes(s))
+      return;
+    const drafts = db.samples || [];
+    db.samples = [
+      {
+        id: garment,
+        size: s,
+        notes: String(data.get("sampleNotes") || "")
+          .trim()
+          .slice(0, 400),
+      },
+      ...drafts,
+    ];
+    save();
+    sampleList();
   }
   function sampleList() {
+    const en = language === "en";
     dialog(
-      "مسودات العينات",
+      en ? "My sample drafts" : "مسودات العينات",
       '<div class="stack"><p class="muted">' +
-        "مسودات محلية فقط. لم تُرسل أي طلبات إلى المصانع." +
+        (en
+          ? "Local drafts only. No samples have been ordered."
+          : "مسودات محلية فقط. لم تُرسل أي طلبات إلى المصانع.") +
         "</p>" +
         ((db.samples || [])
           .map(
@@ -1061,20 +1070,23 @@ export function mountStore(root, collection, cloud) {
               '<div class="row info"><div class="miniPic">' +
               img(d.id) +
               "</div><div><b>" +
-              (garments.find(g => g.id === d.id)?.ar ?? "قطعة") +
+              optionName(
+                garments.find(g => g.id === d.id),
+                language
+              ) +
               " · " +
               esc(d.size) +
               "</b><p>" +
               esc(d.notes) +
               "</p></div></div>"
           )
-          .join("") || "<p>" + "لا توجد مسودات بعد." + "</p>") +
-        btn("sample", "طلب عيّنة جديدة", "primary") +
+          .join("") ||
+          "<p>" + (en ? "No drafts yet." : "لا توجد مسودات بعد.") + "</p>") +
+        btn("sample", en ? "New sample" : "طلب عيّنة جديدة", "primary") +
         "</div>"
     );
   }
   function choose(code, el) {
-    if (paying || changing) return;
     const [a, k, n] = code.split(":"),
       id = +k;
     switch (a) {
@@ -1145,12 +1157,13 @@ export function mountStore(root, collection, cloud) {
         dialog(
           "جميع الأقسام",
           btn("all", "كل المنتجات" + ico("grid"), "option") +
-            departments
+            [...departments, ...cats.map((_, i) => i).filter(i => i >= 12)]
+              .filter(i => !admin.hiddenCats.includes(i))
               .map(i =>
                 btn(
                   "cat:" + i,
                   '<span class="row"><span class="miniPic">' +
-                    img(rep[i]) +
+                    img(rep[i] ?? extraIDs.find(id => records[id].cat === i) ?? 0) +
                     "</span>" +
                     cats[i] +
                     "</span>" +
@@ -1168,7 +1181,7 @@ export function mountStore(root, collection, cloud) {
       case "like": {
         const liked = db.fav.includes(id);
         db.fav = liked ? db.fav.filter(v => v !== id) : [id, ...db.fav];
-        syncBasket();
+        save();
         header();
         root.querySelectorAll('[data-do="like:' + id + '"]').forEach(b => {
           b.classList.toggle("liked", !liked);
@@ -1221,7 +1234,7 @@ export function mountStore(root, collection, cloud) {
           $("#qty").innerHTML = stepper("item", qty);
         } else {
           db.cart[id].qty = val;
-          syncBasket();
+          save();
           header();
           cart();
         }
@@ -1229,7 +1242,7 @@ export function mountStore(root, collection, cloud) {
       }
       case "remove":
         db.cart.splice(id, 1);
-        syncBasket();
+        save();
         header();
         cart();
         break;
@@ -1239,7 +1252,7 @@ export function mountStore(root, collection, cloud) {
       case "track":
         dialog(
           "تتبّع طلبك",
-          '<form id="tracking" class="stack"><p class="muted">أدخل رقم طلب تجريبي أنشأته في هذا المتصفح.</p><label>رقم الطلب<input class="field" name="reference" required maxlength="16" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="12345678"></label><p id="trackResult" role="status"></p><button class="primary">تتبّع الطلب</button>' +
+          '<form id="tracking" class="stack"><p class="muted">أدخل رقم طلب تجريبي أنشأته في هذا المتصفح.</p><label>رقم الطلب<input class="field" name="reference" required maxlength="8" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="12345678"></label><p id="trackResult" role="status"></p><button class="primary">تتبّع الطلب</button>' +
             btn("orders", "عرض طلباتي", "link") +
             "</form>"
         );
@@ -1252,13 +1265,15 @@ export function mountStore(root, collection, cloud) {
         break;
       case "advance": {
         let o = db.orders.find(o => o.id === k);
-        if (o && !o.issue && o.step < 7) changeOrder(o, { step: o.step + 1 });
+        if (o && !o.issue && o.step < 7) o.step++;
+        save();
+        orderDetails(k);
         break;
       }
       case "dispute":
         dialog(
           "اعتراض على الطلب " + k,
-          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيُحفظ البلاغ مع طلبك التجريبي.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
+          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيحفظ البلاغ كتجربة محلية.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
         );
         break;
       case "terms":
@@ -1294,6 +1309,21 @@ export function mountStore(root, collection, cloud) {
       }
       case "sample":
         openSample(id);
+        break;
+      case "garment":
+        pickGarment(id);
+        break;
+      case "sampleLang":
+        language = language === "ar" ? "en" : "ar";
+        sampleStep();
+        break;
+      case "sampleNext":
+        sampleNext();
+        break;
+      case "sampleBack":
+        sampleSize = $("#sampleForm select").value;
+        sampleNotes = $("#sampleForm textarea").value;
+        sampleStep();
         break;
       case "samples":
         sampleList();
@@ -1374,6 +1404,9 @@ export function mountStore(root, collection, cloud) {
         nav(t ? "search" : "all", scope, t);
         break;
       }
+      case "sampleForm":
+        saveSample(data);
+        break;
       case "tracking": {
         const ref = String(data.get("reference"))
           .trim()
@@ -1396,9 +1429,9 @@ export function mountStore(root, collection, cloud) {
         break;
       case "issue": {
         const o = db.orders.find(o => o.id === form.dataset.key);
-        changeOrder(o, {
-          issue: data.get("reason") + " — " + data.get("text"),
-        });
+        o.issue = data.get("reason") + " — " + data.get("text");
+        save();
+        orderDetails(o.id);
         break;
       }
       case "sell":
@@ -1517,15 +1550,6 @@ export function mountStore(root, collection, cloud) {
   );
   footer();
   render();
-  if (cloud) {
-    refreshCatalog().catch(() => {
-      if (!signal.aborted)
-        toast("نعرض الكتالوج المحلي مؤقتًا. سنراجع الأسعار عند تأكيد الطلب.");
-    });
-    restoreCloud().catch(() => {
-      if (!signal.aborted) toast("تعذّر استرجاع طلبات الضيف. تحقق من الاتصال.");
-    });
-  }
   return () => {
     controller.abort();
     clearTimeout(timer);

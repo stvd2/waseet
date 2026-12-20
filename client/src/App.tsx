@@ -1,32 +1,27 @@
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import NotFound from "@/pages/NotFound";
-import { lazy, Suspense, useEffect } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import { Route, Switch } from "wouter";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { loginErrorMessage } from "./const";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
+import AdminPage from "./pages/Admin";
 
-const SampleRequest = lazy(() => import("./pages/SampleRequest"));
+// NOTE: About pages
+// - When the app has many pages, lazy-load them instead of importing each one above:
+//   `const Foo = lazy(() => import("./pages/Foo"))`, and wrap `<Switch>` in `<Suspense>`
+// - A page imported above is fetched on every load, and Preview requests each source file
+//   separately, so the number of requests grows with the number of pages
 
 function Router() {
   // make sure to consider if you need authentication for certain routes
   return (
     <Switch>
       <Route path={"/"} component={Home} />
-      <Route path="/sample-request">
-        <Suspense
-          fallback={
-            <p role="status" dir="rtl">
-              جارٍ تحميل نموذج العيّنة…
-            </p>
-          }
-        >
-          <SampleRequest />
-        </Suspense>
-      </Route>
+      <Route path={"/admin"} component={AdminPage} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />
