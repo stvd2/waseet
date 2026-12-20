@@ -1,0 +1,1550 @@
+import { catalog, photoCounts } from "./inventory.js";
+import { policies } from "./policies.js";
+import { restoreStore } from "./storage.js";
+const media = {
+  logo: "/brand/nasj.png",
+  cover: "/catalog/p45.avif",
+  hero: "/videos/waseet-hero.mp4",
+};
+
+/** Create one store session. Unmounting must also detach browser event handlers. */
+export function mountStore(root, collection) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const listen = (type, callback, capture = false) =>
+    root.addEventListener(type, callback, { capture, signal });
+  const counts = photoCounts.slice();
+  const localPics = [
+    ...catalog.map((_, i) => "/catalog/p" + i + (i < 40 ? ".webp" : ".avif")),
+    ...collection.map(p => p.image),
+  ];
+  const $ = s => root.querySelector(s);
+  const icons = {
+    bag: '<path d="M4 7h16l1.5 14H2.5L4 7Z"/><path d="M8 9V6a4 4 0 0 1 8 0v3"/>',
+    cart: '<path d="M1 3h3l3 13h12l3-10H5"/><circle cx="9" cy="20" r="1.25"/><circle cx="18" cy="20" r="1.25"/>',
+    search: '<circle cx="10.5" cy="10.5" r="7.6"/><path d="m16.5 16.5 5 5"/>',
+    user: '<circle cx="12" cy="7.5" r="4.5"/><path d="M3.5 21a8.5 7 0 0 1 17 0"/>',
+    heart:
+      '<path d="M20.5 5.5A5.5 5.5 0 0 0 12 6.9 5.5 5.5 0 0 0 3.5 5.5C-1.2 10.4 5.8 16.3 12 21c6.2-4.7 13.2-10.6 8.5-15.5Z"/>',
+    pin: '<path d="M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.8"/>',
+    down: '<path d="m5 9 7 7 7-7"/>',
+    left: '<path d="m15 5-7 7 7 7"/>',
+    right: '<path d="m9 5 7 7-7 7"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    bolt: '<path d="M13 2 3 14h8l-1 8 11-13h-9l1-7Z"/>',
+    truck:
+      '<path d="M3 17H1V5h13v12H8m6-9h5l4 5v4h-2m-5 0h-2M2 9h6M2 12h4"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/>',
+    plus: '<path d="M5 12h14M12 5v14"/>',
+    minus: '<path d="M5 12h14"/>',
+    close: '<path d="m6 6 12 12M6 18 18 6"/>',
+    check: '<path d="m4 12 5 5L20 6"/>',
+    star: '<path d="m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z"/>',
+    home: '<path d="M3 10 12 3l9 7v11h-6v-7H9v7H3Z"/>',
+    shield:
+      '<path d="m12 2 9 4v6q-1 7-9 10-8-3-9-10V6Z"/><path d="m8 12 3 3 5-6"/>',
+    box: '<path d="m12 2 10 5v10l-10 5-10-5V7Z M2 7l10 5 10-5M12 12v10M7 4.5l10 5"/>',
+    trash: '<path d="M3 6h18M5 6l1 15h12l1-15M9 6V3h6v3m-5 4v7m4-7v7"/>',
+    shop: '<path d="M4 11v10h16V11M3 8l2-5h14l2 5v1a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM9 21v-6h6v6"/>',
+    tag: '<path d="M3 3h10l9 9-10 10-9-9Z"/><circle cx="8" cy="8" r="1.3"/>',
+    add: '<path d="M1 4h3l3 12h12l3-9h-4M5 7h3m5-5v9M9 6.5h8"/><circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/>',
+  };
+  const ico = k =>
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' + icons[k] + "</svg>";
+  const esc = s =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      t =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[t]
+    );
+  const btn = (a, t, cl = "", label = "") =>
+    `<button type="button" class="${cl}" data-do="${a}" ${label ? 'aria-label="' + esc(label) + '"' : ""}>${t}</button>`;
+
+  const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let brandPaused = false;
+  try {
+    brandPaused = localStorage.getItem("nasj.pauseLogo") === "yes";
+  } catch {}
+  const logoActive = () => !brandPaused && !reducedMotion?.matches;
+  const logoSrc = media.logo;
+  const brand = (mast = false) => {
+    const moving = mast && logoActive();
+
+    const mark =
+      '<i class="nasjIcon" aria-hidden="true"><img alt="" src="' +
+      logoSrc +
+      '"></i>';
+    return btn(
+      "home",
+      mark,
+      moving ? "brand isMoving" : "brand",
+      "نَسْج | NASJ - الصفحة الرئيسية"
+    );
+  };
+  function syncLogo() {
+    const strip = $(".tailor-strip"),
+      svg = $(".header-cut-svg");
+    if (!strip || !svg) return;
+    const off = !logoActive();
+    strip.classList.toggle("still", off);
+    if (off) {
+      svg.pauseAnimations?.();
+      svg.setCurrentTime?.(4.89);
+    } else if (svg.animationsPaused?.()) {
+      svg.setCurrentTime?.(0);
+      svg.unpauseAnimations?.();
+    }
+  }
+  function changeLogo() {
+    const button = root.querySelector("#top .brand");
+    if (button) button.outerHTML = brand(true);
+    syncLogo();
+    footer();
+  }
+  reducedMotion?.addEventListener?.("change", changeLogo, { signal });
+
+  const cats = [
+    "إلكترونيات",
+    "الجوالات",
+    "الأحذية",
+    "العطور",
+    "الحقائب",
+    "الساعات",
+    "المنزل",
+    "أزياء رجالية",
+    "الرياضة",
+    "الجمال",
+    "أزياء نسائية",
+    "ملابس أطفال",
+  ];
+  const cities = [
+    "الرياض",
+    "جدة",
+    "مكة المكرمة",
+    "المدينة المنورة",
+    "الدمام",
+    "الخبر",
+    "أبها",
+    "تبوك",
+    "الطائف",
+    "بريدة",
+    "جازان",
+    "حائل",
+    "الظهران",
+    "نجران",
+    "ينبع",
+    "الأحساء",
+    "الجبيل",
+    "الباحة",
+    "عرعر",
+    "سكاكا",
+  ];
+  const sellers = [
+    "متجر التقنية",
+    "جوّال بلس",
+    "خطوة رياضية",
+    "دار العطور",
+    "حقيبة",
+    "وقت وأناقة",
+    "بيتي",
+    "الزي العصري",
+    "الملعب",
+    "لمسة جمال",
+    "دار الأزياء",
+  ];
+  const departments = [10, 7, 11, 2, 4, 5, 3, 9, 0, 1, 6, 8],
+    rep = [4, 0, 54, 2, 3, 5, 6, 51, 8, 9, 48, 45],
+    pastels = [
+      "#f0effa",
+      "#ebf5ff",
+      "#ffefeb",
+      "#ffedf3",
+      "#f8efe5",
+      "#edf3f4",
+      "#fff1d7",
+      "#edf4fb",
+      "#e8f6ed",
+      "#fdebfa",
+      "#f8ece9",
+    ];
+  const money = v =>
+    Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const price = v =>
+    '<span class="price"><bdi>' + money(v) + "</bdi> <small>ر.س</small></span>";
+  const records = catalog.map(
+    ([path, brand, title, price, before, cat, keys], id) => ({
+      id,
+      brand,
+      title,
+      price,
+      before,
+      cat,
+      path,
+      keys,
+      seller: sellers[cat],
+      off: Math.round((1 - price / before) * 100),
+      stars: (4.4 + ((id * 3 + 4) % 6) / 10).toFixed(1),
+      count: 78 + ((id * 243 + 829) % 1877),
+      used: [18, 30].includes(id),
+    })
+  );
+  const nasjIDs = collection.map((n, i) => {
+    const id = 45 + i,
+      cat = [11, 11, 10, 10, 10, 10, 7, 2, 2, 2][i];
+    records.push({
+      id,
+      brand: n.seller,
+      title: n.name,
+      price: n.price,
+      before: n.was || n.price,
+      cat,
+      path: n.image,
+      keys: [
+        n.category,
+        n.subcategory,
+        n.origin,
+        n.origin === "مصر" ? "مصري مصرية" : "تركي تركية",
+        n.category === "ملابس أطفال" ? "أطفال اطفال بنات اولاد" : "",
+        "نسج nasj",
+      ].join(" "),
+      seller: n.seller,
+      origin: n.origin,
+      off: n.was ? Math.round(100 * (1 - n.price / n.was)) : 0,
+      stars: n.rating,
+      count: n.reviews,
+      used: false,
+    });
+    counts.push(1);
+    return id;
+  });
+  const oldPrice = p => (p.off ? "<del>" + money(p.before) + " ر.س</del>" : "");
+  const R = id => records[+id];
+  const photo = (id, k = 1) =>
+    k === 1 || k === "thumbnail" || Number(id) >= 40
+      ? localPics[id]
+      : "https://cdn.dummyjson.com/product-images/" +
+        R(id).path.replaceAll("'", "%27") +
+        "/" +
+        k +
+        ".webp";
+  const img = (id, k = 1, late = false) =>
+    `<img ${late ? 'loading="lazy"' : ""} data-product="${id}" src="${photo(id, k)}" alt="${esc(R(id).title)}" decoding="async">`;
+  const stateKey = "waseet.store.v1";
+  let db = {
+    fav: [],
+    cart: [],
+    orders: [],
+    city: "الرياض",
+    name: "",
+    drafts: [],
+    ...read(),
+  };
+  function read() {
+    return restoreStore(stateKey, records.length);
+  }
+  function save() {
+    try {
+      localStorage.setItem(stateKey, JSON.stringify(db));
+    } catch {
+      toast("التخزين المحلي غير متاح. التغييرات مؤقتة.");
+    }
+  }
+  const pop = $("#pop");
+  let q = "",
+    cat = -1,
+    sort = "relevance",
+    onlyNew = false,
+    view = "home",
+    selected = "",
+    qty = 1;
+  const count = () => db.cart.reduce((a, i) => a + i.qty, 0);
+  const bundle = [
+    45, 47, 50, 53, 4, 2, 5, 3, 40, 41, 43, 0, 1, 24, 10, 15, 21, 23, 7, 6, 9,
+    13, 25, 17, 28, 32, 39,
+  ];
+  let scope = -1,
+    brandChoice = "",
+    priceRange = Infinity,
+    sizeChoice = "";
+  const winterIDs = [41, 43, 40, 42, 44];
+  const lastSeen = () => (db.history || []).filter(i => R(i));
+  const pills = [
+    ["nasj", "وصل حديثًا"],
+    ["sample", "طلب عيّنة"],
+    ["cat:10", "نساء"],
+    ["cat:7", "رجال"],
+    ["cat:11", "أطفال"],
+    ["cat:2", "أحذية"],
+    ["winter", "معاطف الشتاء"],
+    ["deals", "العروض"],
+  ];
+  function header() {
+    const fav = db.fav.length;
+    $("#top").innerHTML =
+      `<div class="mast"><div class="wrap row">${brand(true)}
+ ${btn("city", ico("pin") + "<span>" + esc(db.city) + "</span>" + ico("down"), "loc")}
+ <form class="search grow" id="search">
+ <select aria-label="قسم البحث" id="scope"><option value="-1">الكل</option>${cats.map((a, i) => '<option value="' + i + '" ' + (scope === i ? "selected" : "") + ">" + a + "</option>").join("")}</select>
+ <input aria-label="بحث المنتجات" name="query" role="combobox" aria-controls="choices" aria-expanded="false" aria-autocomplete="list" maxlength="90" placeholder="ابحث عن منتج أو متجر أو بلد المنشأ" value="${esc(q)}" autocomplete="off" type="search"><button aria-label="بحث">${ico("search")}</button><div class="suggest" id="choices" role="listbox" aria-label="اقتراحات البحث"></div></form>
+ ${btn("account", ico("user") + "<span>حسابي</span>", "tool acct", "حسابي")}
+ 
+ ${btn("fav", ico("heart") + (fav ? '<i class="badge">' + fav + "</i>" : ""), "tool", "المفضلة")}
+ ${btn("cart", ico("bag") + (count() ? '<b class="badge">' + count() + "</b>" : ""), "tool", "سلة التسوق")}
+ </div></div>
+ <div class="navbar"><nav class="wrap nav">${btn("cats", ico("grid") + "كل الأقسام" + ico("down").replace("<svg ", '<svg class="tiny" '))}<i></i>${pills.map(([k, t]) => btn(k, k === "sample" ? sampleShirt + t : t, (k === "sample" ? "sampleEntry " : "") + (k === "deals" ? "sale " : "") + (k === view || k === "cat:" + cat ? "active" : ""))).join("")}${btn("sell", ico("shop") + "بع على نَسْج", "sell")}</nav></div>`;
+    syncLogo();
+    $("#mobile").innerHTML = [
+      ["home", "home", "الرئيسية"],
+      ["cats", "grid", "الأقسام"],
+      ["fav", "heart", "المفضلة"],
+      ["orders", "box", "طلباتي"],
+      ["account", "user", "حسابي"],
+    ]
+      .map(([a, i, t]) => btn(a, ico(i) + t, view === a ? "on" : ""))
+      .join("");
+  }
+  function storefront() {
+    return `<section class="feature" aria-label="تشكيلة نَسْج">
+ <div><p class="eyebrow">أزياء من تركيا ومصر</p><h1>أزياء عائلتك،<br><span>من المصنع لبابك</span></h1>${btn("nasj", "تسوّق التشكيلة" + ico("left"), "primary")}</div>
+ <button class="cover" type="button" data-do="movie:hero" aria-label="شاهد فيديو التشكيلة"><img src="${media.cover}" alt="تشكيلة المعاطف النسائية والرجالية" fetchpriority="high"><span class="play"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3L21 12L6 21Z"/></svg>شاهد الفيديو</span></button>
+ </section>`;
+  }
+  function heart(id, cls = "heart") {
+    return btn(
+      "like:" + id,
+      ico("heart"),
+      cls + (db.fav.includes(id) ? " liked" : ""),
+      db.fav.includes(id) ? "حذف من المفضلة" : "حفظ في المفضلة"
+    );
+  }
+  function stars(p) {
+    return (
+      '<span class="rating">' +
+      ico("star") +
+      p.stars +
+      " <small>(" +
+      p.count +
+      ")</small></span>"
+    );
+  }
+  function card(id, late = false) {
+    const p = R(id);
+    return `<article class="card" data-do="product:${id}"><div class="visual${id >= 45 ? " nasjpic" : id >= 40 ? " editorialpic" : ""}">${img(id, 1, late)}${heart(id)}${btn("quick:" + id, ico("plus"), "add", "أضف للسلة")}${btn("peek:" + id, "نظرة سريعة", "peek")}</div>
+ <div class="detail"><div class="labelrow">${p.brand}${p.origin ? " · " + p.origin : ""}${p.used ? " · مستعمل" : ""}</div><h3><button data-do="product:${id}">${p.title}</button></h3><div class="amount">${price(p.price)}${oldPrice(p)}</div></div></article>`;
+  }
+  const grid = (ids, home = false, late = false) =>
+    '<div class="grid ' +
+    (home ? "homeGrid" : "") +
+    '">' +
+    ids.map((i, j) => card(i, late || j > 7)).join("") +
+    "</div>";
+  const rail = (t, ids, a) =>
+    `<section class="block"><div class="head"><h2>${t}</h2>${btn(a, "عرض الكل", "more")}</div>${grid(ids.slice(0, 4))}</section>`;
+  function home() {
+    let featured = [48, 51, 45, 53],
+      popular = [41, 43, 42, 44],
+      recent = lastSeen().filter(i => ![...featured, ...popular].includes(i));
+    return (
+      '<div class="wrap quiet">' +
+      storefront() +
+      rail("وصل حديثًا", featured, "nasj") +
+      rail("معاطف الشتاء", popular, "winter") +
+      (recent.length ? rail("شاهدتها مؤخراً", recent, "history") : "") +
+      '<div class="catalogLink">' +
+      btn("all", "تصفح كل المنتجات", "secondary") +
+      "</div></div>"
+    );
+  }
+  const norm = s =>
+    s
+      .toLowerCase()
+      .replace(/[إآأ]/g, "ا")
+      .replace(/[ة]/g, "ه")
+      .replace(/[\u064b-\u065f]/g, "")
+      .replace(/ى/g, "ي")
+      .replace(/ـ/g, "")
+      .trim();
+  function matches(p, t) {
+    let text = norm(
+      [
+        p.brand,
+        p.title,
+        cats[p.cat],
+        p.keys,
+        p.seller,
+        p.path.replace(/[-/]/g, " "),
+        p.used ? "مستعمل" : "جديد",
+      ].join(" ")
+    );
+    return norm(t)
+      .split(/\s+/)
+      .every(w => text.includes(w));
+  }
+  function filtered() {
+    let list = records.filter(
+      p =>
+        (cat === -1 || p.cat === cat) &&
+        (!q || matches(p, q)) &&
+        (!onlyNew || !p.used) &&
+        p.price <= priceRange &&
+        (!brandChoice || p.brand === brandChoice) &&
+        (!sizeChoice || sizes(p).includes(sizeChoice))
+    );
+    let seq =
+      view === "nasj"
+        ? nasjIDs
+        : view === "all"
+          ? [...nasjIDs, ...catalog.map((_, i) => i)]
+          : view === "fav"
+            ? db.fav
+            : view === "history"
+              ? lastSeen()
+              : view === "deals"
+                ? bundle
+                : view === "winter"
+                  ? winterIDs
+                  : null;
+    if (!seq && sort === "relevance")
+      list.sort((a, b) => Number(!!b.origin) - Number(!!a.origin));
+    if (seq)
+      list = list
+        .filter(p => seq.includes(p.id))
+        .sort((a, b) => seq.indexOf(a.id) - seq.indexOf(b.id));
+    if (view === "fashion")
+      list = list.filter(p => [11, 7, 10, 4, 5, 2].includes(p.cat));
+    if (view === "tech") list = list.filter(p => [0, 1].includes(p.cat));
+    const cmp = {
+      low: (a, b) => a.price - b.price,
+      high: (a, b) => b.price - a.price,
+      discount: (a, b) => b.off - a.off,
+      stars: (a, b) => b.stars - a.stars,
+    };
+    if (cmp[sort]) list.sort(cmp[sort]);
+    return list.map(p => p.id);
+  }
+  const empty = (icon, t, s, a = "home", label = "العودة للتسوق") =>
+    '<div class="empty">' +
+    ico(icon) +
+    "<h3>" +
+    t +
+    '</h3><p class="muted">' +
+    s +
+    "</p>" +
+    btn(a, label, "primary") +
+    "</div>";
+  const resetFilters = () => {
+    sort = "relevance";
+    onlyNew = false;
+    brandChoice = "";
+    priceRange = Infinity;
+    sizeChoice = "";
+  };
+  function resultsView() {
+    const ids = filtered(),
+      title =
+        {
+          nasj: "تشكيلة تركيا ومصر",
+          fav: "المفضلة",
+          deals: "عروض اليوم",
+          history: "شاهدتها مؤخراً",
+          winter: "تشكيلة الشتاء",
+          tech: "إلكترونيات مختارة",
+          fashion: "الأزياء والإكسسوارات",
+          search: "نتائج البحث عن «" + esc(q) + "»",
+        }[view] ||
+        cats[cat] ||
+        "كل المنتجات";
+    const select = (id, title, items, active) =>
+      '<select id="' +
+      id +
+      '" aria-label="' +
+      title +
+      '">' +
+      items
+        .map(
+          ([k, t]) =>
+            '<option value="' +
+            esc(k) +
+            '" ' +
+            (k === active ? "selected" : "") +
+            ">" +
+            esc(t) +
+            "</option>"
+        )
+        .join("") +
+      "</select>";
+    const allowed = records.filter(
+      p =>
+        (cat === -1 || p.cat === cat) &&
+        (!q || matches(p, q)) &&
+        (view !== "winter" || winterIDs.includes(p.id)) &&
+        (view !== "nasj" || p.origin)
+    );
+    const brands = [...new Set(allowed.map(p => p.brand))],
+      opts = [...new Set(allowed.flatMap(sizes))];
+    return `<div class="wrap browse"><div class="crumb">${btn("home", "الرئيسية")} / ${title}</div><div class="pair"><h1>${title}</h1><span class="muted">${ids.length} منتج</span></div>
+ <div class="filters">
+ ${select("category", "القسم", [[-1, "جميع الأقسام"], ...cats.map((a, i) => [i, a]).filter(([i]) => (view === "nasj" ? [11, 10, 7, 2].includes(i) : view === "winter" ? [10, 7].includes(i) : true))], cat)}
+ ${select("label", "المتجر أو الماركة", [["", "المتجر أو الماركة"], ...brands.map(b => [b, b])], brandChoice)}
+ ${select("budget", "السعر", [[Infinity, "السعر"], ...[100, 250, 500, 1000, 2000].map(b => [b, "حتى " + b + " ر.س"])], priceRange)}
+ ${opts.length ? select("fit", "المقاس", [["", "المقاس"], ...opts.map(t => [t, t])], sizeChoice) : ""}
+ <label><input id="new" type="checkbox" ${onlyNew ? "checked" : ""}>جديد فقط</label>
+ <div class="grow"></div>
+ ${select("sort", "ترتيب حسب", Object.entries({ relevance: "ترتيب حسب", low: "السعر من الأقل", high: "السعر من الأعلى", discount: "أعلى خصم", stars: "الأعلى تقييماً" }), sort)}
+ ${btn("clear", "مسح الفلاتر", "link")}</div>
+ ${ids.length ? grid(ids) : view === "fav" && !db.fav.length ? empty("heart", "مفضلتك فارغة", "اضغط على القلب بجانب أي منتج لحفظه.") : empty("search", "ما لقينا منتجات مطابقة", "جرّب تغيير القسم أو مسح الفلاتر أو البحث باسم مختصر.", "all", "عرض كل المنتجات")}</div>`;
+  }
+  function render() {
+    header();
+    $("#main").innerHTML = view === "home" ? home() : resultsView();
+  }
+  function nav(next, id = -1, query = "") {
+    if (pop.open) pop.close();
+    q = query;
+    resetFilters();
+    detailId = null;
+    cat = +id;
+    scope = next === "search" ? cat : -1;
+    view = next;
+    render();
+    window.scrollTo(0, 0);
+  }
+  function footer() {
+    $("#foot").innerHTML =
+      `<div class="wrap"><div class="footgrid"><div>${brand()}<p>اختر من متاجر الأزياء، والمصنع يجهّز طلبك ويشحنه إلى بابك.</p>${btn("movie:logo", "عرض الشعار بالحجم الكامل", "link")}${reducedMotion?.matches ? "" : btn("toggleLogo", brandPaused ? "تشغيل حركة الترويسة" : "إيقاف حركة الترويسة", "link")}</div>
+ <div><h3>حسابي</h3>${btn("account", "الملف الشخصي")}${btn("orders", "طلباتي")}${btn("fav", "المفضلة")}</div>
+ <div><h3>خدمة العملاء</h3>${btn("track", "تتبّع طلبك")}${btn("terms:ship", "الشحن والتوصيل")}${btn("terms:return", "الإرجاع والاسترداد")}${btn("terms:protect", "حماية المشتري")}</div>
+ <div><h3>البيع على نَسْج</h3>${btn("sell", "أضف منتجك")}${btn("terms:seller", "اتفاقية البائع")}${btn("pdf", "بنود وسيط وآلية العمل PDF")}</div></div>
+ <div class="footnote">نَسْج | NASJ • نسخة تجريبية • بيانات المنتجات والبائعين والتقييمات والأسعار والعروض توضيحية. لا يتم تحصيل أموال أو إرسال طلبات للناقل. تحفظ اختياراتك في هذا المتصفح فقط. المقاسات المعروضة أمثلة توضيحية. صور التشكيلة من مشروع نَسْج، وصور المنتجات الأخرى من DummyJSON وصور حملة الشتاء من Unsplash.</div></div>`;
+  }
+  function dialog(t, s, cl = "") {
+    pop.className = cl;
+    pop.innerHTML =
+      '<div class="pair bar"><h2 id="panelTitle">' +
+      t +
+      "</h2>" +
+      btn("close", ico("close"), "round", "إغلاق") +
+      '</div><div class="body">' +
+      s +
+      "</div>";
+    if (!pop.open) pop.showModal();
+    pop.scrollTop = 0;
+  }
+  let timer;
+  function toast(str) {
+    clearTimeout(timer);
+    $(".popmsg")?.remove();
+    $("#msg").style.display = "none";
+    let m = $("#msg");
+    if (pop.open) {
+      m = document.createElement("div");
+      m.className = "popmsg";
+      m.role = "status";
+      pop.append(m);
+    }
+    m.textContent = str;
+    m.style.display = "block";
+    timer = setTimeout(() => (m.style.display = "none"), 2300);
+  }
+
+  const sizes = p =>
+    p.cat === 11
+      ? ["2–3", "4–5", "6–7", "8–9"]
+      : p.id === 52
+        ? ["26", "27", "28", "29", "30"]
+        : p.cat === 2
+          ? [25, 53].includes(p.id)
+            ? ["36", "37", "38", "39", "40"]
+            : ["40", "41", "42", "43", "44", "45"]
+          : [7, 10].includes(p.cat)
+            ? ["S", "M", "L", "XL"]
+            : [];
+  function stepper(key, n) {
+    return (
+      '<div class="num">' +
+      btn("plus:" + key, ico("plus"), "", "زيادة الكمية") +
+      "<b>" +
+      n +
+      "</b>" +
+      btn("minus:" + key, ico("minus"), "", "تقليل الكمية") +
+      "</div>"
+    );
+  }
+  let detailId = null,
+    previousY = 0;
+  function details(id, quick = false) {
+    const p = R(id);
+    selected = "";
+    qty = 1;
+    const opts = sizes(p);
+    db.history = [p.id, ...lastSeen().filter(i => i !== p.id)].slice(0, 12);
+    save();
+    const photos = Array.from({ length: counts[id] }, (_, i) =>
+      btn(
+        "thumb:" + id + ":" + (i + 1),
+        img(id, i + 1),
+        i ? "" : "active",
+        "الصورة " + (i + 1)
+      )
+    ).join("");
+    const gallery =
+      '<div class="gallery"><div class="stage ' +
+      (id >= 45 ? "nasjStage" : id >= 40 ? "coat" : "") +
+      '">' +
+      img(id) +
+      '</div><div class="thumbs">' +
+      photos +
+      "</div></div>";
+    const info = `<div class="stack productInfo"><div class="pair">${btn("brand:" + id, p.brand, "link")}${stars(p)}</div><h2>${p.title}</h2><div class="amount">${price(p.price)}${oldPrice(p)}${p.off ? '<span class="tag">وفر ' + p.off + "٪</span>" : ""}</div>
+ <p class="muted">الحالة • ${p.used ? "مستعمل بحالة جيدة، آثار استخدام خفيفة على الإطار" : "جديد"}<br>يباع بواسطة ${btn("seller:" + id, p.seller, "link")}${p.origin ? "<br>الشحن من المصنع مباشرة إلى بابك" : ""}</p>
+ ${opts.length ? "<div><b>اختر المقاس" + (p.cat === 11 ? " بالعمر (سنوات)" : "") + '</b><div class="row wrapline" style="margin-top:7px" dir="ltr">' + opts.map(s => btn("size:" + s, s, "size")).join("") + "</div></div>" : ""}
+ <div class="prodMeta"><div><span>القسم</span><b>${cats[p.cat]}</b></div><div><span>رقم المنتج</span><b>NS-${1000 + p.id}</b></div>${p.origin ? "<div><span>بلد المنشأ</span><b>" + p.origin + "</b></div>" : '<div><span>التوفير</span><b class="green">' + money(p.before - p.price) + " ر.س</b></div>"}</div></div>`;
+    const actions = `<div class="stack buyPanel">
+ <div><div class="row">${ico("truck")}<strong>التوصيل إلى ${esc(db.city)}</strong></div><p>خلال يومين إلى 5 أيام عمل بعد الشحن</p><small>أجرة الشحن 25 ر.س لكل بائع</small></div>
+ <div class="pair">الكمية <div id="qty">${stepper("item", 1)}</div></div>
+ <div class="row">${btn("add:" + id, ico("cart") + "أضف إلى السلة", "primary grow")}${heart(id, "secondary")}</div>
+ ${btn("buy:" + id, "اشتر الآن", "black full")}${garments.some(g => g.id === id) ? btn("sample:" + id, sampleShirt + "طلب عيّنة", "secondary full") : ""}<div class="row">${ico("shield")}${btn("terms:return", "شروط الإرجاع وحماية المشتري", "link")}</div>
+ ${quick ? btn("product:" + id, "التفاصيل والمنتجات المشابهة", "link") : ""}</div>`;
+    if (quick) {
+      dialog(
+        cats[p.cat],
+        '<div class="pf peekPane">' +
+          gallery +
+          '<div class="stack">' +
+          info +
+          actions +
+          "</div></div>",
+        "wide"
+      );
+      return;
+    }
+    if (pop.open) pop.close();
+    if (detailId === null) previousY = window.scrollY;
+    detailId = p.id;
+    const others = records
+      .filter(b => b.id !== p.id)
+      .sort(
+        (a, b) =>
+          (b.cat === p.cat) - (a.cat === p.cat) ||
+          Number(!!b.origin) - Number(!!a.origin)
+      )
+      .slice(0, 8);
+    $("#main").innerHTML =
+      '<div class="wrap single"><div class="crumb">' +
+      btn("returnlist", "رجوع", "link") +
+      " / " +
+      btn("home", "الرئيسية") +
+      " / " +
+      btn("cat:" + p.cat, cats[p.cat]) +
+      " / " +
+      p.brand +
+      '</div><div class="pf pageInfo">' +
+      gallery +
+      info +
+      actions +
+      "</div>" +
+      rail(
+        "قد يعجبك أيضاً",
+        others.map(b => b.id),
+        "all"
+      ) +
+      "</div>";
+    window.scrollTo(0, 0);
+  }
+  function product(id) {
+    details(id, false);
+  }
+  function add(id, size, n = 1) {
+    let p = R(id);
+    if (sizes(p).length && !sizes(p).includes(size)) {
+      toast("اختر المقاس أولا");
+      return false;
+    }
+    const prev = db.cart.find(i => i.id === p.id && i.size === size);
+    if ((prev?.qty || 0) + n > 10) {
+      toast("الحد الأقصى 10 قطع من الخيار نفسه");
+      return false;
+    }
+    if (prev) prev.qty += n;
+    else db.cart.push({ id: p.id, size, qty: n });
+    save();
+    header();
+    return true;
+  }
+  function totals(cart = db.cart, protect = false) {
+    const goods = cart.reduce((sum, i) => sum + R(i.id).price * i.qty, 0),
+      ship = new Set(cart.map(i => R(i.id).seller)).size * 25,
+      fee = protect && goods ? 5 : 0;
+    return { goods, ship, fee, total: goods + ship + fee };
+  }
+  function summary(b) {
+    return (
+      '<div class="summary">' +
+      [
+        ["قيمة المنتجات", b.goods],
+        ["الشحن من الباب إلى الباب", b.ship],
+        ...(b.fee ? [["حماية المشتري الاختيارية", b.fee]] : []),
+        ["الإجمالي", b.total],
+      ]
+        .map(
+          ([s, v], i, a) =>
+            '<div class="pair ' +
+            (i === a.length - 1 ? "total" : "") +
+            '">' +
+            s +
+            price(v) +
+            "</div>"
+        )
+        .join("") +
+      "</div>"
+    );
+  }
+  function cart() {
+    let lines = db.cart
+      .map((it, i) => {
+        const p = R(it.id);
+        return `<div class="lineitem"><div class="pic">${img(p.id)}</div><div><strong>${p.brand} • ${p.title}</strong><div class="muted">${p.seller}${it.size ? " • المقاس " + esc(it.size) : ""}</div><div class="pair">${price(p.price * it.qty)}${btn("remove:" + i, ico("trash"), "muted", "إزالة المنتج")}</div>${stepper(i, it.qty)}</div></div>`;
+      })
+      .join("");
+    dialog(
+      "سلة التسوق (" + count() + ")",
+      lines
+        ? lines +
+            summary(totals()) +
+            '<p class="muted">يحتسب الشحن مرة واحدة لكل بائع بقيمة 25 ر.س.</p>' +
+            btn("checkout", "إتمام الشراء", "primary full margin") +
+            btn("close", "متابعة التسوق", "ghost full")
+        : empty("cart", "سلتك فارغة", "اختر منتجاتك المفضلة وأضفها إلى السلة."),
+      "side"
+    );
+  }
+  const cityOptions = () =>
+    cities
+      .map(
+        c =>
+          "<option " + (c === db.city ? "selected" : "") + ">" + c + "</option>"
+      )
+      .join("");
+  function checkout() {
+    if (!db.cart.length) return cart();
+    dialog(
+      "مراجعة الطلب",
+      `<form class="stack" id="pay"><div class="notice">تجربة شراء فقط. لا تدخل أي بيانات بنكية أو عنوان شخصي. لن تخصم أي أموال.</div>
+ <label>مدينة التوصيل<select name="city" class="full">${cityOptions()}</select></label><p class="muted">عنوان تجريبي • التوصيل إلى الباب خلال يومين إلى 5 أيام عمل بعد الشحن.</p>
+ <div><b>طريقة الدفع التجريبية</b><div class="row wrapline margin">${["مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div></div>
+ <div class="info"><label class="check"><input id="protection" type="checkbox" name="protect"><span><b>حماية إضافية للطلب مقابل 5 ر.س</b>متابعة خاصة لمطالبة النقل. حقوقك النظامية محفوظة دون الاشتراك.</span></label></div>
+ <div id="breakdown">${summary(totals())}</div><label class="check"><input type="checkbox" required name="ok"><span>راجعت الإجمالي وأوافق على شروط الشحن والإرجاع.</span></label>
+ <div class="pair">${btn("terms:ship", "الشحن", "link")}${btn("terms:return", "الإرجاع", "link")}${btn("pdf", "كامل البنود", "link")}</div><button class="primary full">تأكيد الطلب التجريبي</button>${btn("cart", "تعديل السلة", "link")}</form>`,
+      "side"
+    );
+  }
+  function order(form) {
+    if (!db.cart.length) return;
+    db.city = form.get("city");
+    let id = Date.now().toString().slice(-8);
+    db.orders.unshift({
+      id,
+      city: db.city,
+      method: form.get("method"),
+      items: db.cart,
+      when: new Date().toLocaleDateString("ar-SA-u-ca-gregory"),
+      amount: totals(db.cart, !!form.get("protect")),
+      step: 0,
+    });
+    db.cart = [];
+    save();
+    header();
+    orderDetails(id);
+  }
+  const statuses = [
+    "تم تأكيد الطلب",
+    "قيد التجهيز",
+    "بانتظار المندوب",
+    "استلم المندوب الطرد",
+    "في الطريق",
+    "خرج للتوصيل",
+    "تم التسليم",
+    "مكتمل",
+  ];
+  function orders() {
+    dialog(
+      "طلباتي",
+      db.orders.length
+        ? db.orders
+            .map(o =>
+              btn(
+                "order:" + o.id,
+                "<div><b>طلب رقم " +
+                  o.id +
+                  '</b><p class="muted">' +
+                  esc(o.when) +
+                  " • " +
+                  esc(o.city) +
+                  '</p><div class="status">' +
+                  (o.issue ? "اعتراض قيد المراجعة" : statuses[o.step]) +
+                  "</div></div>" +
+                  price(o.amount.total),
+                "option"
+              )
+            )
+            .join("")
+        : empty(
+            "box",
+            "لا توجد طلبات بعد",
+            "ستظهر هنا الطلبات التي تؤكدها في هذا المتصفح."
+          ),
+      "side"
+    );
+  }
+  function orderDetails(id) {
+    let o = db.orders.find(o => o.id === id);
+    if (!o) return orders();
+    let lines = o.items
+      .map(
+        i =>
+          '<div class="row"><div class="miniPic">' +
+          img(i.id) +
+          '</div><div class="grow">' +
+          R(i.id).title +
+          '<div class="muted">الكمية ' +
+          i.qty +
+          (i.size ? " • المقاس " + esc(i.size) : "") +
+          "</div></div>" +
+          price(R(i.id).price * i.qty) +
+          "</div>"
+      )
+      .join("");
+    dialog(
+      "طلب رقم " + o.id,
+      `<div class="stack"><div class="notice">محاكاة محلية لحالة الطلب • لم ينفذ دفع أو شحن حقيقي.</div><div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
+ <div class="info stack">${statuses.map((s, j) => '<div class="row ' + (j <= o.step ? "status" : "muted") + '">' + (j <= o.step ? ico("check") : '<span style="width:20px">○</span>') + s + "</div>").join("")}</div>
+ ${lines}${summary(o.amount)}
+ ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + " • قيد المراجعة التجريبية</b>" + esc(o.issue) + "<p>لم يرسل البلاغ لأي جهة.</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
+ ${btn("orders", "جميع الطلبات", "link")}</div>`,
+      "side"
+    );
+  }
+  function terms(k) {
+    let [title, ...ps] = policies[k];
+    dialog(
+      title,
+      '<div class="stack">' +
+        ps.map(p => "<p>" + p + "</p>").join("") +
+        btn("pdf", "عرض جميع البنود PDF", "primary") +
+        btn("close", "إغلاق", "secondary") +
+        "</div>"
+    );
+  }
+  function account() {
+    dialog(
+      "حسابي",
+      `<div class="stack"><form id="profile" class="row"><input class="field" autocomplete="off" required maxlength="14" placeholder="اسم العرض في الجهاز" value="${esc(db.name)}" name="name"><button class="primary">حفظ</button></form><p class="muted">ملف محلي تجريبي على هذا المتصفح فقط.</p></div>` +
+        [
+          ["orders", "box", "طلباتي"],
+          ["samples", "bag", "مسودات العينات"],
+          ["track", "truck", "تتبّع طلبك"],
+          ["fav", "heart", "المفضلة"],
+          ["city", "pin", "التوصيل إلى " + esc(db.city)],
+          ["sell", "shop", "البيع على نَسْج"],
+          ["terms:protect", "shield", "حماية المشتري"],
+          ["terms:return", "truck", "الإرجاع والاسترداد"],
+          ["pdf", "bag", "البنود الكاملة PDF"],
+        ]
+          .map(([a, i, t]) =>
+            btn(
+              a,
+              '<span class="row">' + ico(i) + t + "</span>" + ico("left"),
+              "option"
+            )
+          )
+          .join(""),
+      "side"
+    );
+  }
+  function sell() {
+    dialog(
+      "بع على نَسْج",
+      `<form class="stack form" id="sell"><div class="notice">احفظ مسودة منتج على جهازك لمعاينة رسوم البيع. المسودة لا تظهر للآخرين.</div><label>اسم المنتج<input name="title" maxlength="70" class="field" required></label>
+ <div class="between"><label>القسم<select name="category">${cats.map(n => "<option>" + n + "</option>").join("")}</select></label><label>الحالة<select name="state"><option>جديد</option><option>مستعمل</option></select></label></div>
+ <label>الوصف وأي عيوب<textarea name="details" class="field" required maxlength="600"></textarea></label>
+ <div class="between"><label>السعر بالريال<input type="number" min="1" max="999999" required step=".01" name="price" class="field" id="asking"></label><label>وزن الطرد بالكيلو<input type="number" name="kg" min="0.01" step=".01" required class="field"></label></div>
+ <label>مدينة الاستلام<select name="city">${cityOptions()}</select></label>
+ <div class="info" id="fees">عمولة البيع المقترحة 5٪ عند إتمام البيع.</div>
+ ${btn("pdf", "قراءة اتفاقية البائع كاملة", "link")}<label style="display:flex" class="check"><input type="checkbox" required>أقر بملكية المنتج وصحة البيانات وأوافق على البنود.</label><button class="primary">حفظ مسودة</button>
+ </form><div class="margin"><h3>مسوداتي (${db.drafts.length})</h3>${db.drafts.map((d, j) => '<div class="pair margin"><div><b>' + esc(d.title) + '</b><div class="muted">' + esc(d.state) + " • " + esc(d.city) + " • " + money(d.price) + " ر.س</div></div>" + btn("delete:" + j, ico("trash"), "round", "حذف المسودة") + "</div>").join("")}</div>`,
+      "side"
+    );
+  }
+
+  function pdf() {
+    window.open("/terms/Waseet.pdf", "_blank", "noopener,noreferrer");
+  }
+  const garments = [
+    [48, "فستان مناسبات", "Occasion dress"],
+    [51, "طقم رجالي", "Men’s set"],
+    [45, "طقم أطفال", "Kids’ set"],
+    [50, "تنورة", "Skirt"],
+    [47, "فستان سهرة", "Evening dress"],
+    [49, "بيجامة", "Pajamas"],
+    [46, "فستان أطفال", "Girls’ dress"],
+    [41, "معطف", "Coat"],
+  ].map(([id, ar, en]) => ({ id, ar, en, image: photo(id) }));
+  let garment = null,
+    language = "ar",
+    sampleSize = "",
+    sampleNotes = "";
+  const optionName = (item, language) => item[language];
+  const sampleShirt =
+    '<svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 3-6 3 2 5 3-1v11h10V10l3 1 2-5-6-3c0 4-8 4-8 0Z"/></svg>';
+  function openSample(id) {
+    garment = garments.some(it => it.id === id) ? id : null;
+    sampleSize = "";
+    sampleNotes = "";
+    sampleStep();
+  }
+  function sampleStep() {
+    const en = language === "en",
+      t = en
+        ? {
+            product: "Choose a garment",
+            productHint: "Select one style for your sample.",
+          }
+        : {
+            product: "اختر القطعة",
+            productHint: "حدّد قطعة واحدة لطلب عيّنة منها.",
+          };
+    const cards = garments
+      .map(
+        item =>
+          '<button type="button" data-do="garment:' +
+          item.id +
+          '" class="sample-v2-product ' +
+          (garment === item.id ? "selected" : "") +
+          '" aria-pressed="' +
+          (garment === item.id) +
+          '"><span class="sample-v2-product-image"><img src="' +
+          item.image +
+          '" alt="" loading="lazy"></span><span>' +
+          optionName(item, language) +
+          "</span>" +
+          (garment === item.id ? "<i>" + ico("check") + "</i>" : "") +
+          "</button>"
+      )
+      .join("");
+    const inner =
+      '<div dir="' +
+      (en ? "ltr" : "rtl") +
+      '" lang="' +
+      language +
+      '" class="stack sample-v2"><div class="pair"><h3 class="row"><b>1</b>' +
+      sampleShirt +
+      t.product +
+      "</h3>" +
+      btn("sampleLang", en ? "العربية" : "English", "link") +
+      '</div><p class="muted">' +
+      t.productHint +
+      '</p><div class="sample-v2-products" role="group" aria-label="' +
+      t.product +
+      '">' +
+      cards +
+      '</div><div class="pair">' +
+      btn("samples", en ? "My drafts" : "مسودات العينات", "link") +
+      '<button type="button" data-do="sampleNext" class="primary" ' +
+      (garment === null ? "disabled" : "") +
+      ">" +
+      (en ? "Continue" : "متابعة") +
+      "</button></div></div>";
+    dialog(en ? "Sample request" : "طلب عيّنة", inner, "sampleModal");
+  }
+  function pickGarment(id) {
+    if (!garments.some(item => item.id === id)) return;
+    if (garment !== id) sampleSize = "";
+    garment = id;
+    root.querySelectorAll(".sample-v2-product").forEach(b => {
+      const yes = b.dataset.do === "garment:" + id;
+      b.classList.toggle("selected", yes);
+      b.setAttribute("aria-pressed", String(yes));
+      b.querySelector("i")?.remove();
+      if (yes) b.insertAdjacentHTML("beforeend", "<i>" + ico("check") + "</i>");
+    });
+    const next = $('[data-do="sampleNext"]');
+    if (next) next.disabled = false;
+  }
+  function sampleNext() {
+    const item = garments.find(it => it.id === garment);
+    if (!item) return;
+    const en = language === "en",
+      p = R(garment),
+      options = sizes(p)
+        .map(
+          v =>
+            "<option " +
+            (v === sampleSize ? "selected" : "") +
+            ">" +
+            v +
+            "</option>"
+        )
+        .join("");
+    dialog(
+      en ? "Sample request" : "طلب عيّنة",
+      '<form id="sampleForm" dir="' +
+        (en ? "ltr" : "rtl") +
+        '" class="stack sample-v2"><h3 class="row"><b>2</b>' +
+        (en ? "Sample details" : "مواصفات العيّنة") +
+        '</h3><div class="row"><div class="miniPic">' +
+        img(garment) +
+        "</div><b>" +
+        optionName(item, language) +
+        "</b></div><label>" +
+        (p.cat === 11
+          ? en
+            ? "Age in years"
+            : "العمر بالسنوات"
+          : en
+            ? "Size"
+            : "المقاس") +
+        '<select required class="field full" name="sampleSize"><option value="">' +
+        (en ? "Select" : "اختر") +
+        "</option>" +
+        options +
+        "</select></label><label>" +
+        (en
+          ? "Fabric, colour or other notes (optional)"
+          : "الخامة واللون وأي ملاحظات إضافية (اختياري)") +
+        '<textarea class="field full" name="sampleNotes" maxlength="400" rows="3">' +
+        esc(sampleNotes) +
+        '</textarea></label><p class="muted">' +
+        (en
+          ? "Saved in this browser only. No request is sent to a factory."
+          : "تُحفظ المسودة في هذا المتصفح فقط، ولن تُرسل إلى المصنع.") +
+        '</p><div class="pair">' +
+        btn("sampleBack", en ? "Back" : "رجوع", "link") +
+        '<button type="submit" class="primary">' +
+        (en ? "Save draft" : "حفظ المسودة") +
+        "</button></div></form>",
+      "sampleModal sampleDetails"
+    );
+  }
+  function saveSample(data) {
+    const s = data.get("sampleSize");
+    if (!garments.some(g => g.id === garment) || !sizes(R(garment)).includes(s))
+      return;
+    const drafts = db.samples || [];
+    db.samples = [
+      {
+        id: garment,
+        size: s,
+        notes: String(data.get("sampleNotes") || "")
+          .trim()
+          .slice(0, 400),
+      },
+      ...drafts,
+    ];
+    save();
+    sampleList();
+  }
+  function sampleList() {
+    const en = language === "en";
+    dialog(
+      en ? "My sample drafts" : "مسودات العينات",
+      '<div class="stack"><p class="muted">' +
+        (en
+          ? "Local drafts only. No samples have been ordered."
+          : "مسودات محلية فقط. لم تُرسل أي طلبات إلى المصانع.") +
+        "</p>" +
+        ((db.samples || [])
+          .map(
+            d =>
+              '<div class="row info"><div class="miniPic">' +
+              img(d.id) +
+              "</div><div><b>" +
+              optionName(
+                garments.find(g => g.id === d.id),
+                language
+              ) +
+              " · " +
+              esc(d.size) +
+              "</b><p>" +
+              esc(d.notes) +
+              "</p></div></div>"
+          )
+          .join("") ||
+          "<p>" + (en ? "No drafts yet." : "لا توجد مسودات بعد.") + "</p>") +
+        btn("sample", en ? "New sample" : "طلب عيّنة جديدة", "primary") +
+        "</div>"
+    );
+  }
+  function choose(code, el) {
+    const [a, k, n] = code.split(":"),
+      id = +k;
+    switch (a) {
+      case "nasj":
+      case "winter":
+      case "history":
+      case "tech":
+      case "home":
+      case "fav":
+      case "all":
+      case "deals":
+      case "fashion":
+        nav(a);
+        break;
+      case "peek":
+        details(id, true);
+        break;
+      case "returnlist":
+        detailId = null;
+        render();
+        window.scrollTo(0, previousY);
+        break;
+      case "clear":
+        resetFilters();
+        cat = -1;
+        render();
+        break;
+      case "seller":
+        nav("search", -1, R(id).seller);
+        break;
+      case "brand":
+        nav("search", -1, R(id).brand);
+        break;
+      case "cat":
+        nav("list", id);
+        break;
+      case "city":
+        dialog(
+          "اختر مدينة التوصيل",
+          '<p class="muted">اختر مدينتك داخل المملكة العربية السعودية.</p><div class="scroller margin">' +
+            cities
+              .map((s, i) =>
+                btn(
+                  "location:" + i,
+                  s + (db.city === s ? ico("check") : ""),
+                  "option"
+                )
+              )
+              .join("") +
+            "</div>"
+        );
+        break;
+      case "location":
+        db.city = cities[id];
+        save();
+        header();
+        pop.close();
+        if (detailId !== null) product(detailId);
+        toast("التوصيل إلى " + db.city);
+        break;
+      case "close":
+        pop.close();
+        break;
+      case "account":
+        account();
+        break;
+      case "cats":
+        dialog(
+          "جميع الأقسام",
+          btn("all", "كل المنتجات" + ico("grid"), "option") +
+            departments
+              .map(i =>
+                btn(
+                  "cat:" + i,
+                  '<span class="row"><span class="miniPic">' +
+                    img(rep[i]) +
+                    "</span>" +
+                    cats[i] +
+                    "</span>" +
+                    ico("left"),
+                  "option"
+                )
+              )
+              .join(""),
+          "side"
+        );
+        break;
+      case "product":
+        product(id);
+        break;
+      case "like": {
+        const liked = db.fav.includes(id);
+        db.fav = liked ? db.fav.filter(v => v !== id) : [id, ...db.fav];
+        save();
+        header();
+        root.querySelectorAll('[data-do="like:' + id + '"]').forEach(b => {
+          b.classList.toggle("liked", !liked);
+          b.setAttribute(
+            "aria-label",
+            liked ? "حفظ في المفضلة" : "حذف من المفضلة"
+          );
+        });
+        if (view === "fav" && detailId === null)
+          $("#main").innerHTML = resultsView();
+        toast(liked ? "تمت الإزالة من المفضلة" : "تم الحفظ في المفضلة");
+        break;
+      }
+      case "thumb":
+        $(pop.open ? "#pop .stage" : ".stage").innerHTML = img(id, +n);
+        root
+          .querySelectorAll(".thumbs button")
+          .forEach(b => b.classList.toggle("active", b === el));
+        break;
+      case "size":
+        selected = k;
+        root
+          .querySelectorAll(".size")
+          .forEach(b => b.classList.toggle("active", b === el));
+        break;
+      case "quick":
+        if (sizes(R(id)).length) return product(id);
+        if (add(id, "")) toast("تمت الإضافة إلى السلة");
+        break;
+      case "add":
+      case "buy":
+        if (add(id, selected, qty)) {
+          if (a === "buy") checkout();
+          else cart();
+        }
+        break;
+      case "cart":
+        cart();
+        break;
+      case "plus":
+      case "minus": {
+        let step = a === "plus" ? 1 : -1;
+        let val = (k === "item" ? qty : db.cart[id].qty) + step;
+        if (val > 10 || val < 1) {
+          toast("الكمية المتاحة من 1 إلى 10");
+          break;
+        }
+        if (k === "item") {
+          qty = val;
+          $("#qty").innerHTML = stepper("item", qty);
+        } else {
+          db.cart[id].qty = val;
+          save();
+          header();
+          cart();
+        }
+        break;
+      }
+      case "remove":
+        db.cart.splice(id, 1);
+        save();
+        header();
+        cart();
+        break;
+      case "checkout":
+        checkout();
+        break;
+      case "track":
+        dialog(
+          "تتبّع طلبك",
+          '<form id="tracking" class="stack"><p class="muted">أدخل رقم طلب تجريبي أنشأته في هذا المتصفح.</p><label>رقم الطلب<input class="field" name="reference" required maxlength="8" inputmode="numeric" autocomplete="off" dir="ltr" placeholder="12345678"></label><p id="trackResult" role="status"></p><button class="primary">تتبّع الطلب</button>' +
+            btn("orders", "عرض طلباتي", "link") +
+            "</form>"
+        );
+        break;
+      case "orders":
+        orders();
+        break;
+      case "order":
+        orderDetails(k);
+        break;
+      case "advance": {
+        let o = db.orders.find(o => o.id === k);
+        if (o && !o.issue && o.step < 7) o.step++;
+        save();
+        orderDetails(k);
+        break;
+      }
+      case "dispute":
+        dialog(
+          "اعتراض على الطلب " + k,
+          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيحفظ البلاغ كتجربة محلية.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
+        );
+        break;
+      case "terms":
+        terms(k);
+        break;
+      case "toggleLogo":
+        brandPaused = !brandPaused;
+        try {
+          localStorage.setItem("nasj.pauseLogo", brandPaused ? "yes" : "no");
+        } catch {}
+        changeLogo();
+        break;
+      case "movie": {
+        if (k === "logo") {
+          dialog(
+            "شعار نَسْج",
+            '<div class="markFull"><img src="' +
+              logoSrc +
+              '" alt="شعار ماكينة الخياطة والإبرة والمقص"></div>'
+          );
+          break;
+        }
+        dialog(
+          "أزياء نَسْج",
+          '<video class="film" controls playsinline muted preload="metadata" src="' +
+            media.hero +
+            '"></video>',
+          "wide"
+        );
+        const film = $("#pop video");
+        film.play().catch(() => {});
+        break;
+      }
+      case "sample":
+        openSample(id);
+        break;
+      case "garment":
+        pickGarment(id);
+        break;
+      case "sampleLang":
+        language = language === "ar" ? "en" : "ar";
+        sampleStep();
+        break;
+      case "sampleNext":
+        sampleNext();
+        break;
+      case "sampleBack":
+        sampleSize = $("#sampleForm select").value;
+        sampleNotes = $("#sampleForm textarea").value;
+        sampleStep();
+        break;
+      case "samples":
+        sampleList();
+        break;
+      case "pdf":
+        pdf();
+        break;
+      case "sell":
+        sell();
+        break;
+      case "delete":
+        db.drafts.splice(id, 1);
+        save();
+        sell();
+        break;
+    }
+  }
+  listen("click", e => {
+    const el = e.target.closest("[data-do]");
+    let box = $(".suggest");
+    if (box && !e.target.closest(".search input")) closeSuggestions();
+    if (el) {
+      e.preventDefault();
+      choose(el.dataset.do, el);
+    } else if (e.target === pop) {
+      let b = pop.getBoundingClientRect();
+      if (
+        e.clientX < b.left ||
+        e.clientX > b.right ||
+        e.clientY < b.top ||
+        e.clientY > b.bottom
+      )
+        pop.close();
+    }
+  });
+  listen("input", e => {
+    let v = e.target.value;
+    if (e.target.name === "query") suggest(v);
+    if (e.target.id === "asking")
+      $("#fees").textContent =
+        "العمولة " +
+        money(v * 0.05) +
+        " ر.س • صافي البيع " +
+        money(v * 0.95) +
+        " ر.س قبل أي رسوم أخرى.";
+  });
+  listen("change", e => {
+    let t = e.target;
+    if (t.id === "protection") {
+      $("#breakdown").innerHTML = summary(totals(db.cart, t.checked));
+      return;
+    }
+    if (t.id === "scope") {
+      scope = +t.value;
+      closeSuggestions();
+      return;
+    }
+    if (t.id === "category") {
+      cat = +t.value;
+      brandChoice = "";
+      sizeChoice = "";
+    } else if (t.id === "label") brandChoice = t.value;
+    else if (t.id === "fit") sizeChoice = t.value;
+    else if (t.id === "budget") priceRange = +t.value;
+    else if (t.id === "sort") sort = t.value;
+    else if (t.id === "new") onlyNew = t.checked;
+    else return;
+    $("#main").innerHTML = resultsView();
+    header();
+  });
+  listen("submit", e => {
+    e.preventDefault();
+    const form = e.target,
+      data = new FormData(form);
+    switch (form.id) {
+      case "search": {
+        let t = data.get("query").trim().slice(0, 90);
+        nav(t ? "search" : "all", scope, t);
+        break;
+      }
+      case "sampleForm":
+        saveSample(data);
+        break;
+      case "tracking": {
+        const ref = String(data.get("reference"))
+          .trim()
+          .replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d));
+        if (db.orders.some(o => o.id === ref)) orderDetails(ref);
+        else
+          $("#trackResult").textContent =
+            "ما لقينا هذا الرقم ضمن طلباتك المحفوظة هنا.";
+        break;
+      }
+      case "profile":
+        db.name = data.get("name").trim().slice(0, 14);
+        save();
+        header();
+        pop.close();
+        toast("تم الحفظ على هذا الجهاز");
+        break;
+      case "pay":
+        order(data);
+        break;
+      case "issue": {
+        const o = db.orders.find(o => o.id === form.dataset.key);
+        o.issue = data.get("reason") + " — " + data.get("text");
+        save();
+        orderDetails(o.id);
+        break;
+      }
+      case "sell":
+        db.drafts.unshift(Object.fromEntries(data));
+        save();
+        sell();
+        toast("تم حفظ المسودة محلياً");
+        break;
+    }
+  });
+  let activeSuggestion = -1;
+  function closeSuggestions() {
+    const el = $(".search input");
+    if (!el) return;
+    activeSuggestion = -1;
+    $(".suggest").innerHTML = "";
+    el.setAttribute("aria-expanded", "false");
+    el.removeAttribute("aria-activedescendant");
+  }
+  function suggest(v) {
+    closeSuggestions();
+    if (!v.trim()) return;
+    const ids = records
+      .filter(p => (scope === -1 || p.cat === scope) && matches(p, v))
+      .sort((a, b) => Number(!!b.origin) - Number(!!a.origin))
+      .slice(0, 5);
+    $(".suggest").innerHTML =
+      ids
+        .map(
+          (p, j) =>
+            '<button id="choice' +
+            j +
+            '" type="button" role="option" aria-selected="false" tabindex="-1" data-do="product:' +
+            p.id +
+            '">' +
+            img(p.id) +
+            '<span class="grow">' +
+            p.title +
+            (p.origin
+              ? "<small>" + p.seller + " · " + p.origin + "</small>"
+              : "") +
+            "</span><b>" +
+            money(p.price) +
+            " ر.س</b></button>"
+        )
+        .join("") || '<p class="info">جرّب اسم المنتج أو القسم</p>';
+    $(".search input").setAttribute("aria-expanded", "true");
+  }
+  listen("keydown", e => {
+    if (e.target.name !== "query") return;
+    if (e.key === "Escape" || e.key === "Tab") {
+      closeSuggestions();
+      return;
+    }
+    const options = Array.from(root.querySelectorAll(".suggest [role=option]"));
+    if (!options.length) return;
+    if (e.key === "Enter" && activeSuggestion >= 0) {
+      e.preventDefault();
+      const action = options[activeSuggestion].dataset.do;
+      closeSuggestions();
+      choose(action);
+      return;
+    }
+    if (!["ArrowDown", "ArrowUp"].includes(e.key)) return;
+    e.preventDefault();
+    const len = options.length;
+    activeSuggestion =
+      activeSuggestion < 0
+        ? e.key === "ArrowUp"
+          ? len - 1
+          : 0
+        : (activeSuggestion + (e.key === "ArrowUp" ? -1 : 1) + len) % len;
+    options.forEach((b, i) =>
+      b.setAttribute("aria-selected", String(i === activeSuggestion))
+    );
+    const chosen = options[activeSuggestion];
+    e.target.setAttribute("aria-activedescendant", chosen.id);
+    chosen.scrollIntoView({ block: "nearest" });
+  });
+  pop.addEventListener(
+    "close",
+    () => {
+      if (!pop.open) pop.querySelector("video")?.pause();
+    },
+    { signal }
+  );
+  listen(
+    "error",
+    e => {
+      const im = e.target;
+      if (im.tagName !== "IMG") return;
+      if (im.dataset.promo !== undefined) {
+        if (!im.dataset.retry) {
+          im.dataset.retry = "y";
+          im.style.objectFit = "contain";
+          im.src = photo([1, 4, 2][+im.dataset.promo]);
+        }
+        return;
+      }
+      if (im.dataset.product === undefined) return;
+      if (!im.dataset.retry) {
+        im.dataset.retry = "y";
+        im.src = photo(im.dataset.product, "thumbnail");
+        if (im.closest(".thumbs")) im.closest("button").hidden = true;
+        return;
+      }
+      if (!$("#imagesNotice"))
+        $("#main").insertAdjacentHTML(
+          "beforeend",
+          '<div class="wrap notice" id="imagesNotice">تعذر تحميل بعض الصور. تأكد من اتصال الإنترنت ثم حدّث الصفحة.</div>'
+        );
+      const t = R(im.dataset.product);
+      im.outerHTML = '<span class="photoFail">' + t.brand + "</span>";
+    },
+    true
+  );
+  footer();
+  render();
+  return () => {
+    controller.abort();
+    clearTimeout(timer);
+    if (pop.open) pop.close();
+  };
+}
