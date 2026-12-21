@@ -68,7 +68,7 @@ function Boutique() {
 
 const money = new Intl.NumberFormat("ar-SA-u-nu-latn", { maximumFractionDigits: 2 });
 export default function Merchant() {
-  const basicMode = new URLSearchParams(window.location.search).get("view") === "basic";
+  const basicMode = new URLSearchParams(window.location.search).get("view") !== "advanced";
   const [data, set] = useState<Dashboard | null>(null),
     [pending, wait] = useState(true),
     [message, report] = useState(""),
@@ -256,6 +256,7 @@ export default function Merchant() {
         <section className="mn-cover">
           <div><span className="mn-kicker"><Store/> لوحة التاجر</span>
             <h1>{data.name}</h1>
+            <a className="mn-link" href="/merchant-dashboard">اللوحة المتقدمة <ArrowUpLeft/></a>{" "}
             <button className="mn-primary" disabled={pending} onClick={()=>start()}><Plus/> إضافة سلعة</button>
           </div><Boutique/>
         </section>
