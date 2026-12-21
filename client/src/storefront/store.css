@@ -2780,7 +2780,7 @@ strong,
 }
 
 .nav {
-  min-width: max-content;
+  min-width: 0;
   gap: clamp(13px, 1.65vw, 27px);
   padding-inline: 4px;
   overflow-x: auto;
@@ -2822,5 +2822,41 @@ strong,
 
   .nav::-webkit-scrollbar {
     display: none;
+  }
+}
+
+/* Keep category links and collection shortcuts visible without a sideways swipe. */
+@media (max-width: 580px) {
+  .nav {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 0 4px;
+    padding-inline: 0;
+    scroll-snap-type: none;
+  }
+
+  .nav button,
+  .nav button:first-child {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+    min-height: 42px;
+    height: auto;
+    gap: 5px;
+    font-size: 0.875rem;
+    white-space: normal;
+  }
+
+  .nav i {
+    order: 1;
+    flex-basis: 100%;
+    height: 1px;
+    background: var(--bd);
+  }
+
+  .nav [data-do="nasj"],
+  .nav [data-do="winter"],
+  .nav .sale {
+    order: 2;
   }
 }
