@@ -396,11 +396,9 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   const lastSeen = () => (db.history || []).filter(i => R(i));
   const pills = [
     ["nasj", "وصل حديثًا"],
-    ["sample", "طلب عيّنة"],
     ["cat:10", "نساء"],
     ["cat:7", "رجال"],
     ["cat:11", "أطفال"],
-    ["cat:2", "أحذية"],
     ["winter", "معاطف الشتاء"],
     ["deals", "العروض"],
   ];
@@ -1385,12 +1383,13 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         dialog(
           "جميع الأقسام",
           btn("all", "كل المنتجات" + ico("grid"), "option") +
+            btn("sample", sampleShirt + "طلب عيّنة", "option") +
             departments
               .map(i =>
                 btn(
                   "cat:" + i,
                   '<span class="row"><span class="miniPic">' +
-                    img(rep[i]) +
+                    (R(rep[i]) ? img(rep[i]) : "") +
                     "</span>" +
                     cats[i] +
                     "</span>" +
