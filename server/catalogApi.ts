@@ -1,3 +1,4 @@
+import merchantApi from "./merchantApi.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import { asc, desc, eq, inArray, max, sql } from "drizzle-orm";
@@ -258,6 +259,7 @@ function publicProduct(row: typeof storeProducts.$inferSelect) {
 import { mountOperations, readTerms, merchantOnly, imageLink } from './operations.js';
 const router = express.Router();
 mountOperations(router,sameOrigin,ownerOnly);
+router.use("/merchant", merchantApi);
 router.get("/storefront", async (_req, res) => {
   try {
     await seedIfEmpty();
