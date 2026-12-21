@@ -370,7 +370,7 @@ export function mountOperations(
       const db = getCatalogDb(),
         a = res.locals.merchant;
       const products = await db.execute(
-        sql`select p.id,p.title,p.price::float8,p.compare_at_price::float8 as before,p.image_urls->>0 as image,p.visible,p.category_id as category from public.store_products p inner join nasj_ops.listings l on l.product=p.id where l.merchant=${a.id} order by p.id desc`
+        sql`select p.id,p.title,p.sizes,p.colors,p.designs,p.origin,p.price::float8,p.compare_at_price::float8 as before,p.image_urls->>0 as image,p.visible,p.category_id as category from public.store_products p inner join nasj_ops.listings l on l.product=p.id where l.merchant=${a.id} order by p.id desc`
       );
       const categories = await db.execute(
         sql`select id,name from public.store_categories where visible order by sort_order,id`
@@ -381,6 +381,9 @@ export function mountOperations(
       return { name: a.name, products, categories, orders };
     })
   );
+  const option = z.string().trim().min(1).max(48).regex(/^[^<>"'&:\x00-\x1f]+$/);
+  const choices = (item: typeof option) => z.array(item).max(40)
+    .transform(values => [...new Set(values)]).optional();
   const price = z.number().positive().max(9999999).multipleOf(0.01);
   router.post(
     "/merchant/product",
@@ -392,6 +395,10 @@ export function mountOperations(
           title,
           price,
           before: price.nullable(),
+          origin: z.string().trim().max(80).regex(/^[^<>"'&\x00-\x1f]*$/).optional(),
+          sizes: choices(option.max(16)),
+          colors: choices(option),
+          designs: choices(option),
           image: z.string().max(2048).refine(imageLink),
           category: z.number().int().nonnegative(),
           id: id.optional(),
@@ -401,11 +408,18 @@ export function mountOperations(
         const a = res.locals.merchant,
           db = getCatalogDb();
         const photos = JSON.stringify([b.image]);
+        const sizes = JSON.stringify(b.sizes) ?? null;
+        const colors = JSON.stringify(b.colors) ?? null;
+        const designs = JSON.stringify(b.designs) ?? null;
         const rows = b.id
-          ? await db.execute(sql`update public.store_products p set title=${b.title},price=${b.price},compare_at_price=${b.before},image_urls=${photos}::jsonb,legacy_path=${b.image},category_id=${b.category},updated_at=now()
+          ? await db.execute(sql`update public.store_products p set
+    origin=coalesce(${b.origin ?? null}::text,p.origin),
+    sizes=coalesce(${sizes}::jsonb,p.sizes),
+    colors=coalesce(${colors}::jsonb,p.colors),
+    designs=coalesce(${designs}::jsonb,p.designs),title=${b.title},price=${b.price},compare_at_price=${b.before},image_urls=${photos}::jsonb,legacy_path=${b.image},category_id=${b.category},updated_at=now()
   from nasj_ops.listings l where l.product=p.id and l.merchant=${a.id} and p.id=${b.id} and exists(select 1 from public.store_categories where id=${b.category} and visible) returning p.id`)
-          : await db.execute(sql`with added as (insert into public.store_products(category_id,brand,title,price,compare_at_price,image_urls,seller,legacy_path,visible,sort_order)
-    select id,${a.name},${b.title},${b.price},${b.before},${photos}::jsonb,${a.name},${b.image},true,coalesce((select max(sort_order) from public.store_products),0)+1 from public.store_categories where id=${b.category} and visible returning id)
+          : await db.execute(sql`with added as (insert into public.store_products(category_id,brand,title,price,compare_at_price,image_urls,seller,legacy_path,visible,origin,sizes,colors,designs,sort_order)
+    select id,${a.name},${b.title},${b.price},${b.before},${photos}::jsonb,${a.name},${b.image},true,${b.origin ?? ""},${sizes ?? "[]"}::jsonb,${colors ?? "[]"}::jsonb,${designs ?? "[]"}::jsonb,coalesce((select max(sort_order) from public.store_products),0)+1 from public.store_categories where id=${b.category} and visible returning id)
    insert into nasj_ops.listings(product,merchant) select id,${a.id} from added returning product`);
         if (!rows.length)
           return res.status(404).json({ error: "المنتج أو القسم غير متاح" });

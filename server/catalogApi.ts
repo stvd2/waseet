@@ -1,7 +1,7 @@
 import merchantApi from "./merchantApi.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
-import { asc, desc, eq, inArray, max, sql } from "drizzle-orm";
+import { getTableColumns, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 import { parse as parseCookie } from "cookie";
 import { sampleRequests, storeCategories, storeProducts } from "../drizzle/catalog-schema.js";
 import { getCatalogDb } from "./catalogDb.js";
@@ -251,7 +251,7 @@ function publicProduct(row: typeof storeProducts.$inferSelect) {
     off: row.compareAtPrice && Number(row.compareAtPrice) > Number(row.price) ? Math.round(100 * (1 - Number(row.price) / Number(row.compareAtPrice))) : 0,
     stars: row.rating, rating: row.rating, count: row.reviewCount, reviews: row.reviewCount,
     used: row.condition === "مستعمل", condition: row.condition, origin: row.origin,
-    sizes: row.sizes, imageUrls: row.imageUrls, image: row.imageUrls[0] ?? "",
+    sizes: row.sizes, colors: row.colors, designs: row.designs, imageUrls: row.imageUrls, image: row.imageUrls[0] ?? "",
     visible: row.visible, sortOrder: row.sortOrder,
   };
 }
@@ -266,8 +266,11 @@ router.get("/storefront", async (_req, res) => {
     const db = getCatalogDb();
     const categories = await db.select().from(storeCategories).where(eq(storeCategories.visible, true)).orderBy(asc(storeCategories.sortOrder), asc(storeCategories.id));
     const ids = categories.map(category => category.id);
-    const products = ids.length ? await db.select().from(storeProducts).where(inArray(storeProducts.categoryId, ids)).orderBy(asc(storeProducts.sortOrder), asc(storeProducts.id)) : [];
-    res.set("Cache-Control", "no-store").json({ categories, terms: await readTerms().catch(()=>[]), products: products.filter(product => product.visible).map(publicProduct) });
+    const products = ids.length ? await db.select({
+      ...getTableColumns(storeProducts),
+      merchantListing: sql<boolean>`exists(select 1 from nasj_ops.listings l where l.product=${storeProducts.id})`,
+    }).from(storeProducts).where(inArray(storeProducts.categoryId, ids)).orderBy(asc(storeProducts.sortOrder), asc(storeProducts.id)) : [];
+    res.set("Cache-Control", "no-store").json({ categories, terms: await readTerms().catch(()=>[]), products: products.filter(product => product.visible).map(product => ({ ...publicProduct(product), merchantListing: product.merchantListing })) });
   } catch (error) {
     console.error("[Catalog] Public read failed:", error instanceof Error ? error.message : "unknown error");
     res.status(503).json({ error: "الكتالوج غير متاح حاليًا" });

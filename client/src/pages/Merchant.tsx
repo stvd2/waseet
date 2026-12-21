@@ -4,7 +4,69 @@ import { Store, Plus, LogOut, RefreshCw, Eye, EyeOff, Package, ShoppingBag, Rece
 import "./merchant.css";
 import { cloud } from "../storefront/cloud";
 import MerchantDashboard from "./MerchantDashboard";
+const swatches: Record<string,string> = {
+  أسود:"#202120", أبيض:"#fff", بيج:"#dfcbab", كحلي:"#152d55", رمادي:"#96999c",
+  أزرق:"#367ac1", أخضر:"#328063", وردي:"#efa5bd", أحمر:"#b33438", بني:"#89583b",
+};
+const choices = {
+  sizes: ["XS","S","M","L","XL","2XL","3XL","مقاس موحد"],
+  colors: Object.keys(swatches),
+  designs: ["سادة","مخطط","مطرّز","مشجّر","منقّط","كاروهات"],
+};
+type ChoiceName = keyof typeof choices;
+function valuesFor(name: ChoiceName, selected: string[], input: string) {
+  const values = Array.from(new Set([...selected, ...input.split(/[،,]/)].map(v=>v.trim()).filter(Boolean)));
+  const limit = name === "sizes" ? 16 : 48;
+  if (values.length > 40) throw Error("الحد الأعلى ٤٠ خيارًا لكل مجموعة.");
+  if (values.some(v=>v.length > limit || /[<>"'&:\x00-\x1f]/.test(v)))
+    throw Error("اكتب الخيار دون رموز خاصة وبحد أقصى " + limit + " حرفًا.");
+  return values;
+}
+function readChoices(form: FormData, name: ChoiceName) {
+  return valuesFor(name, form.getAll(name).map(String), String(form.get(name+"Custom") || ""));
+}
+function ProductChoices({name,label,initial,example}: {
+  name: ChoiceName; label: string; initial?: string[]; example: string;
+}) {
+  const [selected,setSelected] = useState<string[]>(initial ?? []);
+  const [input,setInput] = useState("");
+  const [error,setError] = useState("");
+  function add(value:string, clear=false) {
+    try {
+      setSelected(valuesFor(name, selected, value));
+      if (clear) setInput("");
+      setError("");
+    } catch (e) { setError((e as Error).message); }
+  }
+  return <fieldset className="mn-options">
+    <legend>{label} <small>({selected.length})</small></legend>
+    <div className="mn-chips">
+      {Array.from(new Set([...choices[name],...selected])).map(v=>{
+        const active = selected.includes(v);
+        return <button type="button" key={v} aria-pressed={active} onClick={()=>{
+          if (!active) return add(v);
+          setSelected(selected.filter(x=>x!==v)); setError("");
+        }}>
+          {name==="colors" && Object.prototype.hasOwnProperty.call(swatches,v) && <i style={{backgroundColor:swatches[v]}}/>}
+          <bdi>{v}</bdi>{active && <span aria-hidden="true">✓</span>}
+        </button>;
+      })}
+    </div>
+    {selected.map(v=><input key={v} type="hidden" name={name} value={v}/>)}
+    <div className="mn-custom">
+      <input name={name+"Custom"} aria-label={"خيارات إضافية ضمن "+label} value={input}
+        placeholder={example} onChange={e=>{setInput(e.target.value);setError("")}}
+        onKeyDown={e=>{if(e.key==="Enter" && !e.nativeEvent.isComposing){e.preventDefault();add(input,true)}}}/>
+      <button type="button" aria-label={"إضافة إلى "+label} onClick={()=>add(input,true)}><Plus size={18}/></button>
+    </div>
+    {error && <small role="alert" className="mn-error">{error}</small>}
+  </fieldset>;
+}
 type Listing = {
+  sizes?: string[];
+  colors?: string[];
+  designs?: string[];
+  origin?: string;
   id: number;
   title: string;
   image: string;
@@ -198,6 +260,10 @@ export default function Merchant() {
           id: draft?.id,
           title: f.get("title"),
           category: Number(f.get("category")),
+          origin: String(f.get("origin") || "").trim(),
+          sizes: readChoices(f,"sizes"),
+          colors: readChoices(f,"colors"),
+          designs: readChoices(f,"designs"),
           price: Number(f.get("price")),
           before: f.get("before") ? Number(f.get("before")) : null,
           image,
@@ -299,6 +365,8 @@ export default function Merchant() {
               {data.categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
             <div className="mn-prices"><label>سعر البيع (ر.س)<input name="price" required min="0.01" step="0.01" max="9999999" type="number" inputMode="decimal" defaultValue={draft?.price}/></label>
               <label>قبل الخصم (ر.س)<input name="before" placeholder="اختياري" min="0.01" step="0.01" max="9999999" type="number" inputMode="decimal" defaultValue={draft?.before??""}/></label></div>
+            <label>بلد المنشأ<input name="origin" list="mn-origins" maxLength={80} defaultValue={draft?.origin??""} placeholder="اختر أو اكتب اسم الدولة"/></label>
+            <datalist id="mn-origins">{["السعودية","تركيا","مصر","الإمارات","الصين","الهند","بنغلاديش","باكستان","المغرب","إيطاليا"].map(v=><option key={v} value={v}/>)}</datalist>
           </div>
           <div className="mn-fields">
             <label className="mn-upload">
@@ -330,6 +398,12 @@ export default function Merchant() {
               {imageError && <p role="alert" className="mn-error">{imageError}</p>}
             </div>
           </div>
+          <section className="mn-variants">
+            <p>اختر كل ما ينطبق على السلعة، أو اكتب خيارات إضافية وافصل بينها بفاصلة. اضغط مجددًا لإلغاء الاختيار.</p>
+            <ProductChoices name="sizes" label="المقاسات" initial={draft?.sizes} example="مثال ٣٨، ٤٠، ٤٢"/>
+            <ProductChoices name="colors" label="الألوان" initial={draft?.colors} example="مثال زيتي، عنابي"/>
+            <ProductChoices name="designs" label="التصاميم" initial={draft?.designs} example="مثال قصّة واسعة، أكمام قصيرة"/>
+          </section>
           <div className="mn-actions">{notice}<button className="mn-primary" disabled={pending}>{uploading?"جارٍ رفع الصورة…":pending?"جارٍ الحفظ…":draft?"حفظ التعديلات":"نشر السلعة"}</button>
             <button type="button" disabled={pending} onClick={()=>void open(0)}>إلغاء</button></div>
         </form>
