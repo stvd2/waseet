@@ -18,6 +18,7 @@ import {
 import { getCatalogDb } from "./catalogDb.js";
 import { sdk, type AuthenticatedUser } from "./_core/sdk.js";
 import { notifyOrderEvent } from "./notificationService.js";
+import { principal } from "./operations.js";
 
 const router = express.Router();
 const EDIT_ROLES = new Set(["owner", "manager", "fulfillment"]);
@@ -26,6 +27,28 @@ const SHIPPING_STATUSES = ["pending", "label_created", "picked_up", "in_transit"
 type MerchantContext = { user: AuthenticatedUser; merchantId: string; role: string; storeName: string; slug: string };
 
 type MerchantRequest = Request & { merchant?: MerchantContext };
+
+async function authenticateMerchant(req: Request): Promise<AuthenticatedUser> {
+  try {
+    return await sdk.authenticateRequest(req);
+  } catch {
+    const legacy = await principal(req, true);
+    if (!legacy) throw new Error("MERCHANT_AUTH_REQUIRED");
+    const now = new Date();
+    return {
+      id: Number(legacy.id) || -1,
+      openId: `legacy:${legacy.id}`,
+      name: legacy.name,
+      email: null,
+      loginMethod: "legacy",
+      teamRole: "owner",
+      role: "user",
+      createdAt: now,
+      updatedAt: now,
+      lastSignedIn: now,
+    } as AuthenticatedUser;
+  }
+}
 
 function sameOrigin(req: Request, res: Response, next: NextFunction) {
   const origin = req.get("origin");
@@ -71,7 +94,7 @@ async function ensureMerchant(user: AuthenticatedUser) {
 
 async function merchantOnly(req: MerchantRequest, res: Response, next: NextFunction) {
   try {
-    const user = await sdk.authenticateRequest(req);
+    const user = await authenticateMerchant(req);
     const merchant = await ensureMerchant(user);
     if (!merchant) return res.status(403).json({ error: "لا تملك صلاحية الوصول إلى مساحة التاجر" });
     if (merchant.role === "viewer" && req.method !== "GET") return res.status(403).json({ error: "صلاحية العرض فقط" });

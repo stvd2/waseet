@@ -20,13 +20,12 @@ import {
   CircleDollarSign,
   ClipboardList,
   LayoutDashboard,
+  LogOut,
   Menu,
-  MessageCircle,
   Moon,
   Package,
   Plus,
   Search,
-  Settings,
   ShoppingBag,
   Sparkles,
   Store,
@@ -217,6 +216,16 @@ export default function MerchantDashboard() {
     setPayoutForm({ amount: "", method: "bank_transfer", accountName: "", accountReference: "" });
     setPayoutOpen(false);
     setPayoutSaving(false);
+  };
+
+  const logoutMerchant = async () => {
+    await fetch("/api/merchant/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+    }).catch(() => undefined);
+    window.location.href = "/merchant";
   };
 
   const refreshWallet = async () => {
@@ -418,9 +427,9 @@ export default function MerchantDashboard() {
                 {navItems.map(item => { const Icon = item.icon; return <button key={item.label} onClick={() => { setActiveSection(item.label); setSidebarOpen(false); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm transition ${activeSection === item.label ? "bg-[#d9e9cf] font-bold text-[#173d33]" : "text-[#d5e4de] hover:bg-white/10"}`}><Icon size={19} />{!collapsed && <span>{item.label}</span>}{item.label === "الطلبات" && !collapsed && <span className="mr-auto rounded-full bg-[#e7ab67] px-2 py-0.5 text-[10px] font-bold text-[#173d33]">12</span>}</button>; })}
               </nav>
             </div>
-            {!collapsed && <div><p className="mb-3 px-3 text-[11px] font-semibold tracking-widest text-[#8eafa1]">أدوات التاجر</p><nav className="space-y-1.5"><button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><Sparkles size={19} />المساعد الذكي</button><button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><Truck size={19} />الشحن والتوصيل</button><button onClick={() => setPayoutOpen(true)} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><Wallet size={19} />المحفظة والأرباح</button><button className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><MessageCircle size={19} />المحادثات</button></nav></div>}
+            {!collapsed && <div><p className="mb-3 px-3 text-[11px] font-semibold tracking-widest text-[#8eafa1]">أدوات التاجر</p><nav className="space-y-1.5"><a href="/merchant?view=basic" className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><Package size={19} />إدارة السلع</a><button onClick={() => setActiveSection("الطلبات")} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><Truck size={19} />الشحن والتوصيل</button><button onClick={() => setPayoutOpen(true)} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-sm text-[#d5e4de] hover:bg-white/10"><Wallet size={19} />المحفظة والأرباح</button></nav></div>}
           </div>
-          <div className="border-t border-white/10 p-3"><button className={`flex w-full items-center gap-3 rounded-xl p-3 text-sm text-[#d5e4de] hover:bg-white/10 ${collapsed ? "justify-center" : ""}`}><Settings size={19} />{!collapsed && "الإعدادات"}</button><button onClick={() => setCollapsed(value => !value)} className="mt-2 hidden w-full items-center justify-center rounded-xl p-2 text-[#8eafa1] hover:bg-white/10 lg:flex">{collapsed ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}</button></div>
+          <div className="border-t border-white/10 p-3"><button onClick={() => void logoutMerchant()} className={`flex w-full items-center gap-3 rounded-xl p-3 text-sm text-[#d5e4de] hover:bg-white/10 ${collapsed ? "justify-center" : ""}`}><LogOut size={19} />{!collapsed && "تسجيل الخروج"}</button><button onClick={() => setCollapsed(value => !value)} className="mt-2 hidden w-full items-center justify-center rounded-xl p-2 text-[#8eafa1] hover:bg-white/10 lg:flex">{collapsed ? <ChevronLeft size={18} /> : <ChevronRight size={18} />}</button></div>
         </aside>
 
         <section className="min-w-0 flex-1">
@@ -430,7 +439,7 @@ export default function MerchantDashboard() {
           </header>
 
           <div className="mx-auto max-w-[1500px] space-y-7 px-4 py-7 sm:px-7 lg:px-10">{walletNotice && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-[#b9d9c2] bg-[#eaf7ed] px-4 py-3 text-sm text-[#2f7657]"><div className="flex items-center gap-2"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#3e8e68]" />{walletNotice}</div><button onClick={() => setWalletNotice("")} className="text-xs font-semibold text-[#477d61] hover:underline">إخفاء</button></div>}
-            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="mb-1 text-sm font-semibold text-[#4d8a70]">نظرة سريعة على متجرك</p><h2 className="text-2xl font-bold sm:text-3xl">أداء المتجر</h2></div><div className="flex gap-2"><button className="flex items-center gap-2 rounded-xl bg-[#173d33] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#23594a]"><Plus size={17} />إضافة منتج</button><button className="rounded-xl border border-[#dce6df] bg-white px-4 py-2.5 text-sm font-semibold text-[#35594c] hover:border-[#9ebcac]">عرض المتجر</button></div></div>
+            <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end"><div><p className="mb-1 text-sm font-semibold text-[#4d8a70]">نظرة سريعة على متجرك</p><h2 className="text-2xl font-bold sm:text-3xl">أداء المتجر</h2></div><div className="flex gap-2"><a href="/merchant?view=basic&add=1" className="flex items-center gap-2 rounded-xl bg-[#173d33] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#23594a]"><Plus size={17} />إضافة منتج</a><a href="/" className="rounded-xl border border-[#dce6df] bg-white px-4 py-2.5 text-sm font-semibold text-[#35594c] hover:border-[#9ebcac]">عرض المتجر</a></div></div>
 
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {[{ label: "مبيعات هذا الشهر", value: formatCurrency(dashboard?.metrics.sales ?? 0), suffix: "ر.س", change: "+18.4%", icon: CircleDollarSign, tone: "green" }, { label: "الطلبات الجديدة", value: String(dashboard?.metrics.pendingOrders ?? 0), suffix: "طلب", change: "+12.8%", icon: ClipboardList, tone: "blue" }, { label: "المنتجات النشطة", value: String(dashboard?.metrics.activeProducts ?? 0), suffix: "منتج", change: "+24.6%", icon: Users, tone: "orange" }, { label: "صافي المستحقات", value: formatCurrency(dashboard?.metrics.net ?? 0), suffix: "ر.س", change: "+6.2%", icon: TrendingUp, tone: "purple" }].map(card => { const Icon = card.icon; return <article key={card.label} className="rounded-2xl border border-[#e2e9e3] bg-white p-5 shadow-[0_4px_18px_rgba(35,69,53,0.04)]"><div className="flex items-start justify-between"><div className={`grid h-11 w-11 place-items-center rounded-xl ${card.tone === "green" ? "bg-[#e6f4eb] text-[#3e8e68]" : card.tone === "blue" ? "bg-[#eaf1ff] text-[#4d79bf]" : card.tone === "orange" ? "bg-[#fff3e5] text-[#bd7a31]" : "bg-[#f0edff] text-[#7967bd]"}`}><Icon size={21} /></div><span className="rounded-full bg-[#ebf8ef] px-2 py-1 text-xs font-bold text-[#3d8a60]">{card.change}</span></div><p className="mt-5 text-sm text-[#789086]">{card.label}</p><div className="mt-1 flex items-baseline gap-1"><strong className="text-2xl font-bold text-[#20352d]">{card.value}</strong><span className="text-xs text-[#8ca097]">{card.suffix}</span></div><p className="mt-2 text-xs text-[#9aaa9f]">مقارنة بالشهر الماضي</p></article>; })}
