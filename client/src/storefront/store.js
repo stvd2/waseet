@@ -251,7 +251,10 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         id, brand: esc(item.brand || "نَسْج"), title: esc(item.title || item.name || ""), price: Number(item.price),
         before: Number(item.compareAtPrice ?? item.before ?? item.price), cat: Number(item.categoryId ?? item.cat),
         path: item.path || item.image || "", keys: item.searchKeywords || item.keys || "", seller: esc(item.seller || item.brand || "نَسْج"),
-        origin: esc(item.origin || (id >= 45 ? "نَسْج" : "")), off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
+        origin: esc(item.origin || ""),
+        merchantSizes: item.merchantListing && Array.isArray(item.sizes) ? item.sizes.filter(v => typeof v === "string" && /^[^<>"'&:\x00-\x1f]{1,16}$/.test(v)) : null,
+        colors: Array.isArray(item.colors) ? item.colors : [],
+        designs: Array.isArray(item.designs) ? item.designs : [], off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
         count: Number(item.reviewCount ?? item.reviews ?? item.count ?? 0), used: item.condition === "مستعمل" || item.used === true,
         imageUrls: Array.isArray(item.imageUrls) ? item.imageUrls : item.image ? [item.image] : [], visible: true,
       };
@@ -687,6 +690,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   }
 
   const sizes = p =>
+    Array.isArray(p.merchantSizes) ? p.merchantSizes :
     p.cat === 11
       ? ["2–3", "4–5", "6–7", "8–9"]
       : p.id === 52
@@ -735,8 +739,10 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       photos +
       "</div></div>";
     const info = `<div class="stack productInfo"><div class="pair">${btn("brand:" + id, p.brand, "link")}${stars(p)}</div><h2>${p.title}</h2><div class="amount">${price(p.price)}${oldPrice(p)}${p.off ? '<span class="tag">وفر ' + p.off + "٪</span>" : ""}</div>
- <p class="muted">الحالة • ${p.used ? "مستعمل بحالة جيدة، آثار استخدام خفيفة على الإطار" : "جديد"}<br>يباع بواسطة ${btn("seller:" + id, p.seller, "link")}${p.origin ? "<br>الشحن من المصنع مباشرة إلى بابك" : ""}</p>
- ${opts.length ? "<div><b>اختر المقاس" + (p.cat === 11 ? " بالعمر (سنوات)" : "") + '</b><div class="row wrapline" style="margin-top:7px" dir="ltr">' + opts.map(s => btn("size:" + s, s, "size")).join("") + "</div></div>" : ""}
+ <p class="muted">الحالة • ${p.used ? "مستعمل بحالة جيدة، آثار استخدام خفيفة على الإطار" : "جديد"}<br>يباع بواسطة ${btn("seller:" + id, p.seller, "link")}${p.origin && !p.merchantSizes ? "<br>الشحن من المصنع مباشرة إلى بابك" : ""}</p>
+ ${p.colors?.length ? "<div><b>الألوان المتاحة</b><p>" + p.colors.map(value => esc(value)).join("، ") + "</p></div>" : ""}
+ ${p.designs?.length ? "<div><b>التصاميم المتاحة</b><p>" + p.designs.map(value => esc(value)).join("، ") + "</p></div>" : ""}
+ ${opts.length ? "<div><b>اختر المقاس" + (!p.merchantSizes && p.cat === 11 ? " بالعمر (سنوات)" : "") + '</b><div class="row wrapline" style="margin-top:7px" dir="ltr">' + opts.map(s => btn("size:" + esc(s), esc(s), "size")).join("") + "</div></div>" : ""}
  <div class="prodMeta"><div><span>القسم</span><b>${cats[p.cat]}</b></div><div><span>رقم المنتج</span><b>NS-${1000 + p.id}</b></div>${p.origin ? "<div><span>بلد المنشأ</span><b>" + p.origin + "</b></div>" : '<div><span>التوفير</span><b class="green">' + money(p.before - p.price) + " ر.س</b></div>"}</div></div>`;
     const actions = `<div class="stack buyPanel">
  <div><div class="row">${ico("truck")}<strong>التوصيل إلى ${esc(db.city)}</strong></div><p>خلال يومين إلى 5 أيام عمل بعد الشحن</p><small>أجرة الشحن 25 ر.س لكل بائع</small></div>
