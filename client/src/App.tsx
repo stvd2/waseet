@@ -8,34 +8,24 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { loginErrorMessage } from "./const";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
-const Admin=lazy(()=>import("./pages/Admin"));
-const Merchant=lazy(()=>import("./pages/Merchant"));
 
-// NOTE: About pages
-// - When the app has many pages, lazy-load them instead of importing each one above:
-//   `const Foo = lazy(() => import("./pages/Foo"))`, and wrap `<Switch>` in `<Suspense>`
-// - A page imported above is fetched on every load, and Preview requests each source file
-//   separately, so the number of requests grows with the number of pages
+const Admin = lazy(() => import("./pages/Admin"));
+const Merchant = lazy(() => import("./pages/Merchant"));
+const MerchantDashboard = lazy(() => import("./pages/MerchantDashboard"));
 
 function Router() {
-  // make sure to consider if you need authentication for certain routes
   return (
     <Switch>
-      <Route path={"/"} component={Home} />
-      <Route path={"/sample-request"} component={Home} />
-      <Route path={"/merchant"} component={Merchant} />
-      <Route path={"/admin"} component={Admin} />
-      <Route path={"/404"} component={NotFound} />
-      {/* Final fallback route */}
+      <Route path="/" component={Home} />
+      <Route path="/sample-request" component={Home} />
+      <Route path="/merchant" component={Merchant} />
+      <Route path="/merchant-dashboard" component={MerchantDashboard} />
+      <Route path="/admin" component={Admin} />
+      <Route path="/404" component={NotFound} />
       <Route component={NotFound} />
     </Switch>
   );
 }
-
-// NOTE: About Theme
-// - First choose a default theme according to your design style (dark or light bg), than change color palette in index.css
-//   to keep consistent foreground/background color across components
-// - If you want to make theme switchable, pass `switchable` ThemeProvider and use `useTheme` hook
 
 function App() {
   useEffect(() => {
@@ -45,13 +35,12 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <ThemeProvider
-        defaultTheme="light"
-        // switchable
-      >
+      <ThemeProvider defaultTheme="light">
         <TooltipProvider>
           <Toaster />
-          <Suspense fallback={<p dir="rtl" role="status">جارٍ تحميل اللوحة…</p>}><Router /></Suspense>
+          <Suspense fallback={<p dir="rtl" role="status">جارٍ تحميل اللوحة…</p>}>
+            <Router />
+          </Suspense>
         </TooltipProvider>
       </ThemeProvider>
     </ErrorBoundary>

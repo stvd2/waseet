@@ -463,6 +463,37 @@ router.post("/admin/logout", sameOrigin, (_req, res) => {
   res.json({ ok: true });
 });
 
+router.get("/admin/dashboard", ownerOnly, async (_req, res) => {
+  try {
+    await seedIfEmpty();
+    const db = getCatalogDb();
+    const [products, requests] = await Promise.all([
+      db.select({ id: storeProducts.id, visible: storeProducts.visible, price: storeProducts.price })
+        .from(storeProducts),
+      db.select({
+        id: sampleRequests.id,
+        productName: sampleRequests.productName,
+        productImage: sampleRequests.productImage,
+        customerName: sampleRequests.customerName,
+        status: sampleRequests.status,
+        createdAt: sampleRequests.createdAt,
+      }).from(sampleRequests).orderBy(desc(sampleRequests.createdAt), desc(sampleRequests.id)).limit(8),
+    ]);
+    const requestCounts = requests.reduce<Record<string, number>>((counts, request) => {
+      counts[request.status] = (counts[request.status] ?? 0) + 1;
+      return counts;
+    }, {});
+    res.set("Cache-Control", "private, no-store").json({
+      products: { total: products.length, visible: products.filter(product => product.visible).length },
+      sampleRequests: { total: requests.length, byStatus: requestCounts },
+      recentActivity: requests,
+      capabilities: { sales: false, inventory: false, orders: false },
+    });
+  } catch {
+    res.status(503).json({ error: "تعذر تحميل بيانات لوحة التاجر" });
+  }
+});
+
 router.get("/admin/categories", ownerOnly, async (_req, res) => {
   try {
     await seedIfEmpty();
