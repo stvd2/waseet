@@ -3,6 +3,7 @@ import { request, Sale, Sales, send } from "./Operations";
 import { Store, Plus, LogOut, RefreshCw, Eye, EyeOff, Package, ShoppingBag, ReceiptText, Search, Pencil, ImagePlus, ArrowUpLeft, Copy, Tag, ChevronLeft } from "lucide-react";
 import "./merchant.css";
 import { cloud } from "../storefront/cloud";
+import MerchantDashboard from "./MerchantDashboard";
 type Listing = {
   id: number;
   title: string;
@@ -67,10 +68,11 @@ function Boutique() {
 
 const money = new Intl.NumberFormat("ar-SA-u-nu-latn", { maximumFractionDigits: 2 });
 export default function Merchant() {
+  const basicMode = new URLSearchParams(window.location.search).get("view") !== "advanced";
   const [data, set] = useState<Dashboard | null>(null),
     [pending, wait] = useState(true),
     [message, report] = useState(""),
-    [tab, choose] = useState(0),
+    [tab, choose] = useState(() => new URLSearchParams(window.location.search).get("add") === "1" ? 1 : 0),
     [draft, edit] = useState<Listing>(),
     [purchases, show] = useState<Sale[]>([]);
   const [reveal, toggle] = useState(false);
@@ -229,6 +231,7 @@ export default function Merchant() {
     (p.title + " " + p.id).toLowerCase().includes(search.trim().toLowerCase()));
   const notice = message && <p className={success ? "mn-ok" : "mn-error"} role="status">{message}</p>;
   const linked = /^(https:\/\/|\/api\/photos\/|\/catalog\/)/i.test(photo.trim()) ? photo.trim() : "";
+  if (data && !basicMode) return <MerchantDashboard />;
   return <main dir="rtl" lang="ar" className="mn" aria-busy={pending}>
     <header><div className="mn-wrap mn-bar">
       <a href="/" className="mn-brand"><img src="/brand/nasj-512.png" alt="نَسْج"/>بوابة التاجر</a>
@@ -253,6 +256,7 @@ export default function Merchant() {
         <section className="mn-cover">
           <div><span className="mn-kicker"><Store/> لوحة التاجر</span>
             <h1>{data.name}</h1>
+            <a className="mn-link" href="/merchant-dashboard">اللوحة المتقدمة <ArrowUpLeft/></a>{" "}
             <button className="mn-primary" disabled={pending} onClick={()=>start()}><Plus/> إضافة سلعة</button>
           </div><Boutique/>
         </section>

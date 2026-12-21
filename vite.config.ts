@@ -189,9 +189,19 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes("node_modules")) return undefined;
-          if (/[\\/]react(?:-dom)?[\\/]/.test(id) || id.includes("scheduler")) return "react-vendor";
-          if (id.includes("recharts") || id.includes("d3-")) return "charts-vendor";
-          if (id.includes("lucide-react") || id.includes("@radix-ui")) return "ui-vendor";
+          const normalizedId = id.replaceAll("\\\\", "/");
+          // Match only the official unscoped React packages. A broad /react/ match
+          // also catches packages such as @floating-ui/react and can create a
+          // circular dependency between react-vendor and the generic vendor chunk.
+          if (
+            normalizedId.includes("/node_modules/react/") ||
+            normalizedId.includes("/node_modules/react-dom/") ||
+            normalizedId.includes("/node_modules/scheduler/")
+          ) {
+            return "react-vendor";
+          }
+          // Keep the remaining dependencies together. Splitting Recharts/D3 or
+          // Radix independently can introduce Rollup initialization cycles.
           return "vendor";
         },
       },

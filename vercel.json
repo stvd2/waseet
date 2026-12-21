@@ -4,6 +4,22 @@
   "outputDirectory": "dist/public",
   "rewrites": [
     {
+      "source": "/api/merchant/wallet/transactions",
+      "destination": "/api/merchant/wallet-history"
+    },
+    {
+      "source": "/api/merchant/orders/:id/shipping",
+      "destination": "/api/merchant/order-shipping?nasjId=:id"
+    },
+    {
+      "source": "/api/merchant/orders/:id",
+      "destination": "/api/merchant/order-status?nasjId=:id"
+    },
+    {
+      "source": "/api/merchant/notifications/:id/read",
+      "destination": "/api/merchant/read-notice?nasjId=:id"
+    },
+    {
       "source": "/merchant",
       "destination": "/index.html"
     },
@@ -13,10 +29,6 @@
     },
     {
       "source": "/sample-request",
-      "destination": "/index.html"
-    },
-    {
-      "source": "/merchant",
       "destination": "/index.html"
     },
     {
