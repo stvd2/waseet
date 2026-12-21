@@ -78,6 +78,7 @@ const order = z
     items: z.array(line.extend({ price: z.number().nonnegative(), title: z.string().optional(), seller: z.string().optional() })),
     amount: z.object({
       goods: z.number(),
+      discount:z.number().optional(),coupon:z.string().optional(),
       ship: z.number(),
       fee: z.number(),
       total: z.number(),
@@ -108,7 +109,7 @@ export const cloud = {
   async restore() {
     if (!stored()) return null;
     const { access_token } = await guest();
-    const [b, orders] = await Promise.all([
+    const [b, orders, replies] = await Promise.all([
       nasjRequest(
         "/rest/v1/nasj_baskets?select=cart,fav&limit=1",
         access_token
@@ -117,10 +118,12 @@ export const cloud = {
         "/rest/v1/nasj_orders?select=id,city,method,items,amount,step,issue,created_at&order=created_at.desc",
         access_token
       ),
+      nasjRequest("/rest/v1/nasj_support?select=order_id,response,resolved",access_token).catch(()=>[]),
     ]);
+    const support=z.array(z.object({order_id:z.number(),response:z.string(),resolved:z.boolean()})).parse(replies);
     return {
       basket: b[0] ? basket.parse(b[0]) : null,
-      orders: z.array(order).parse(orders),
+      orders: z.array(order).parse(orders).map(o=>({...o,reply:support.find(s=>String(s.order_id)===o.id)})),
     };
   },
   async save(state: z.infer<typeof basket>) {
@@ -139,11 +142,11 @@ export const cloud = {
     city: string,
     method: string,
     protect: boolean,
-    total: number
+    total: number, coupon?:string
   ) {
     const { access_token } = await guest();
     const saved = await nasjRequest(
-      "/rest/v1/rpc/nasj_demo_checkout",
+      coupon ? "/rest/v1/rpc/nasj_coupon_checkout" : "/rest/v1/rpc/nasj_demo_checkout",
       access_token,
       {
         p_request: request,
@@ -152,6 +155,7 @@ export const cloud = {
         p_method: method,
         p_protect: protect,
         p_total: total,
+        ...(coupon?{p_code:coupon}:{}),
       }
     );
     return order.parse(Array.isArray(saved) ? saved[0] : saved);

@@ -86,7 +86,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 function validPrice(value: unknown): value is number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 9_999_999;
+  return typeof value === "number" && Number.isFinite(value) && value > 0 && value <= 9_999_999;
 }
 function validText(value: unknown, maxLength: number): value is string {
   return typeof value === "string" && value.trim().length > 0 && value.trim().length <= maxLength;
@@ -246,7 +246,7 @@ function publicProduct(row: typeof storeProducts.$inferSelect) {
     brand: row.brand, title: row.title, name: row.title,
     price: Number(row.price), before: row.compareAtPrice === null ? Number(row.price) : Number(row.compareAtPrice),
     compareAtPrice: row.compareAtPrice === null ? null : Number(row.compareAtPrice),
-    path: row.legacyPath, keys: row.searchKeywords, seller: row.seller,
+    path: row.legacyPath, searchKeywords:row.searchKeywords, keys: row.searchKeywords, seller: row.seller,
     off: row.compareAtPrice && Number(row.compareAtPrice) > Number(row.price) ? Math.round(100 * (1 - Number(row.price) / Number(row.compareAtPrice))) : 0,
     stars: row.rating, rating: row.rating, count: row.reviewCount, reviews: row.reviewCount,
     used: row.condition === "مستعمل", condition: row.condition, origin: row.origin,
@@ -255,7 +255,9 @@ function publicProduct(row: typeof storeProducts.$inferSelect) {
   };
 }
 
+import { mountOperations, readTerms, merchantOnly, imageLink } from './operations.js';
 const router = express.Router();
+mountOperations(router,sameOrigin,ownerOnly);
 router.get("/storefront", async (_req, res) => {
   try {
     await seedIfEmpty();
@@ -263,7 +265,7 @@ router.get("/storefront", async (_req, res) => {
     const categories = await db.select().from(storeCategories).where(eq(storeCategories.visible, true)).orderBy(asc(storeCategories.sortOrder), asc(storeCategories.id));
     const ids = categories.map(category => category.id);
     const products = ids.length ? await db.select().from(storeProducts).where(inArray(storeProducts.categoryId, ids)).orderBy(asc(storeProducts.sortOrder), asc(storeProducts.id)) : [];
-    res.set("Cache-Control", "no-store").json({ categories, products: products.filter(product => product.visible).map(publicProduct) });
+    res.set("Cache-Control", "no-store").json({ categories, terms: await readTerms().catch(()=>[]), products: products.filter(product => product.visible).map(publicProduct) });
   } catch (error) {
     console.error("[Catalog] Public read failed:", error instanceof Error ? error.message : "unknown error");
     res.status(503).json({ error: "الكتالوج غير متاح حاليًا" });
@@ -455,7 +457,7 @@ router.post("/admin/login", sameOrigin, (req, res) => {
   res.setHeader("Set-Cookie", ownerCookie(token, SESSION_SECONDS));
   res.json({ ok: true });
 });
-router.get("/admin/session", (req, res) => res.json({ authenticated: isOwner(req) }));
+router.get("/admin/session", (req, res) => res.set("Cache-Control","no-store").json({ authenticated: isOwner(req),configured:Buffer.byteLength(process.env.ADMIN_PASSWORD||"")>=16&&Buffer.byteLength(process.env.ADMIN_SESSION_SECRET||"")>=32 }));
 router.post("/admin/logout", sameOrigin, (_req, res) => {
   res.setHeader("Set-Cookie", ownerCookie("", 0));
   res.json({ ok: true });
@@ -594,7 +596,7 @@ router.patch("/admin/sample-requests/:id", sameOrigin, ownerOnly, async (req, re
 });
 router.post("/admin/products", sameOrigin, ownerOnly, async (req, res) => {
   const body = req.body;
-  if (!isObject(body) || !validText(body.title, 240) || !validPrice(body.price) || !Number.isSafeInteger(body.categoryId) || !Array.isArray(body.imageUrls) || body.imageUrls.length < 1 || body.imageUrls.length > 8 || !body.imageUrls.every(url => validText(url, 2048))) {
+  if (!isObject(body) || !validText(body.title, 240) || /[<>"\']/.test(String(body.title)) || !validPrice(body.price) || !Number.isSafeInteger(body.categoryId) || !Array.isArray(body.imageUrls) || body.imageUrls.length < 1 || body.imageUrls.length > 8 || !body.imageUrls.every(url => validText(url, 2048) && imageLink(url))) {
     return res.status(400).json({ error: "راجعي اسم المنتج وسعره وقسمه وصورته" });
   }
   if (body.compareAtPrice != null && (!validPrice(body.compareAtPrice) || body.compareAtPrice < body.price)) return res.status(400).json({ error: "السعر قبل الخصم يجب أن يساوي السعر أو يزيد عليه" });
@@ -626,6 +628,7 @@ router.patch("/admin/products/:id", sameOrigin, ownerOnly, async (req, res) => {
     if (body[key] === undefined) continue;
     const maxLength = key === "title" ? 240 : key === "searchKeywords" ? 1000 : key === "origin" ? 80 : 160;
     if (typeof body[key] !== "string" || body[key].length > maxLength || (key === "title" && !body[key].trim())) return res.status(400).json({ error: "أحد حقول النص غير صحيح" });
+    if (/[<>"']/.test(body[key] as string)) return res.status(400).json({error:"احذف رموز التنسيق من النص"});
     if (key === "title") updates.title = (body[key] as string).trim();
     if (key === "brand") updates.brand = (body[key] as string).trim();
     if (key === "seller") updates.seller = (body[key] as string).trim();
@@ -643,7 +646,7 @@ router.patch("/admin/products/:id", sameOrigin, ownerOnly, async (req, res) => {
   }
   if (updates.price !== undefined && updates.compareAtPrice !== undefined && updates.compareAtPrice !== null && updates.compareAtPrice < updates.price) return res.status(400).json({ error: "السعر قبل الخصم يجب ألا يقل عن السعر" });
   if (body.imageUrls !== undefined) {
-    if (!Array.isArray(body.imageUrls) || body.imageUrls.length > 8 || !body.imageUrls.every(url => validText(url, 2048))) return res.status(400).json({ error: "قائمة الصور غير صحيحة" });
+    if (!Array.isArray(body.imageUrls) || body.imageUrls.length > 8 || !body.imageUrls.every(url => validText(url, 2048) && imageLink(url))) return res.status(400).json({ error: "قائمة الصور غير صحيحة" });
     updates.imageUrls = body.imageUrls as string[];
     if (body.imageUrls[0]) updates.legacyPath = body.imageUrls[0] as string;
   }
@@ -667,11 +670,14 @@ router.patch("/admin/products/:id", sameOrigin, ownerOnly, async (req, res) => {
     res.json(publicProduct(updated));
   } catch { res.status(503).json({ error: "تعذر تحديث المنتج" }); }
 });
-router.post("/admin/images", sameOrigin, ownerOnly, express.raw({ type: [...ALLOWED_IMAGE_TYPES.keys()], limit: "8mb" }), async (req, res) => {
+const receiveImage=express.raw({ type: [...ALLOWED_IMAGE_TYPES.keys()], limit: "2mb" });
+router.post("/admin/images",sameOrigin,ownerOnly,receiveImage,saveImage);
+router.post("/merchant/images",sameOrigin,merchantOnly,receiveImage,saveImage);
+async function saveImage(req:Request,res:Response){
   const contentType = req.get("content-type") || "";
   const extension = ALLOWED_IMAGE_TYPES.get(contentType);
   const bytes = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  if (!extension || !bytes.length || bytes.length > 8 * 1024 * 1024) return res.status(400).json({ error: "الصورة يجب أن تكون JPG أو PNG أو WebP أو AVIF وبحجم لا يتجاوز 8 ميغابايت" });
+  if (!extension || !bytes.length || bytes.length > 2 * 1024 * 1024) return res.status(400).json({ error: "الصورة يجب أن تكون JPG أو PNG أو WebP أو AVIF وبحجم لا يتجاوز ٢ ميغابايت" });
   const validMagic = extension === "jpg" ? bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
     : extension === "png" ? bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
     : extension === "webp" ? bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP"
@@ -680,7 +686,14 @@ router.post("/admin/images", sameOrigin, ownerOnly, express.raw({ type: [...ALLO
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const bucket = process.env.SUPABASE_STORAGE_BUCKET || "product-images";
-  if (!supabaseUrl || !serviceKey) return res.status(503).json({ error: "إعداد تخزين الصور غير مكتمل" });
+  // Merchant images must have a stable, same-origin /api/photos URL.
+  if (res.locals.merchant || !supabaseUrl || !serviceKey) {
+    if(bytes.length>2*1024*1024)return res.status(400).json({error:"استخدم صورة بحجم ٢ ميغابايت أو أقل"});
+    try{
+      const [p]=await getCatalogDb().execute(sql`insert into nasj_ops.photos(mime,content) values(${contentType},decode(${bytes.toString("base64")},'base64')) returning id`);
+      return res.status(201).json({url:"/api/photos/"+p.id});
+    }catch{return res.status(503).json({error:"تعذّر حفظ الصورة"})}
+  }
   const objectPath = `${randomBytes(16).toString("hex")}.${extension}`;
   try {
     const base = new URL(supabaseUrl);
@@ -692,7 +705,7 @@ router.post("/admin/images", sameOrigin, ownerOnly, express.raw({ type: [...ALLO
   } catch {
     res.status(502).json({ error: "تعذر الاتصال بمخزن الصور" });
   }
-});
+}
 
 const api = express();
 api.disable("x-powered-by");
