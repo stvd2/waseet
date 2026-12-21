@@ -157,7 +157,20 @@ router.get("/api/merchant/products", merchantOnly, async (req: MerchantRequest, 
   const rows = await db.select({ assignment: merchantProducts, product: storeProducts })
     .from(merchantProducts).innerJoin(storeProducts, eq(merchantProducts.productId, storeProducts.id))
     .where(eq(merchantProducts.merchantId, merchant.merchantId)).orderBy(asc(storeProducts.sortOrder), asc(storeProducts.id));
-  res.set("Cache-Control", "private, no-store").json(rows.map(row => ({ ...row.product, merchantProductId: row.assignment.id, enabled: row.assignment.enabled, price: Number(row.product.price) })));
+  res.set("Cache-Control", "private, no-store").json(rows.map(row => ({ ...row.product, merchantProductId: row.assignment.id, enabled: row.assignment.enabled, price: row.assignment.price ?? Number(row.product.price) })));
+});
+
+router.patch("/api/merchant/products/:id", sameOrigin, merchantOnly, requireEdit, async (req: MerchantRequest, res) => {
+  const merchantProductId = Number(req.params.id);
+  const body = (req.body ?? {}) as { price?: unknown; enabled?: unknown };
+  const price = typeof body.price === "number" ? body.price : Number(body.price);
+  if (!Number.isSafeInteger(merchantProductId) || merchantProductId < 1 || !Number.isFinite(price) || price < 0 || price > 100000000) return res.status(400).json({ error: "بيانات المنتج غير صحيحة" });
+  if (typeof body.enabled !== "boolean") return res.status(400).json({ error: "حالة المنتج غير صحيحة" });
+  const db = getCatalogDb();
+  const [updated] = await db.update(merchantProducts).set({ price: Number(price.toFixed(2)), enabled: body.enabled, updatedAt: new Date() })
+    .where(and(eq(merchantProducts.id, merchantProductId), eq(merchantProducts.merchantId, req.merchant!.merchantId))).returning();
+  if (!updated) return res.status(404).json({ error: "المنتج غير موجود" });
+  res.set("Cache-Control", "private, no-store").json({ merchantProductId: updated.id, price: updated.price, enabled: updated.enabled });
 });
 
 router.get("/api/merchant/inventory", merchantOnly, async (req: MerchantRequest, res) => {

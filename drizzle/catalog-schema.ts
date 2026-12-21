@@ -78,6 +78,7 @@ export const merchantProducts = pgTable("merchant_products", {
   merchantId: text("merchant_id").notNull().references(() => merchantProfiles.id, { onDelete: "cascade" }),
   productId: integer("product_id").notNull().references(() => storeProducts.id, { onDelete: "restrict" }),
   enabled: boolean("enabled").notNull().default(true),
+  price: numeric("price", { precision: 10, scale: 2, mode: "number" }),
   commissionBps: integer("commission_bps").notNull().default(1000),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
