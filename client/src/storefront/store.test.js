@@ -98,6 +98,9 @@ describe("NASJ storefront", () => {
     const { act, find } = setup();
     const header = find("#top").innerHTML;
     expect(header).toContain("/brand/nasj-512.png");
+    expect(header).not.toContain("أحذية");
+    act("cats");
+    expect(find("#pop").innerHTML).toContain("طلب عيّنة");
     expect(header).not.toContain("nasjType");
     expect(find("#main").innerHTML.match(/class="card"/g)).toHaveLength(3);
     act("all");
