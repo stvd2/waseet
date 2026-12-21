@@ -2746,3 +2746,81 @@ strong,
     animation: none;
   }
 }
+
+/* Final storefront polish: keep action labels intact and make the category rail easier to scan. */
+.primary,
+.secondary,
+.ghost,
+.black {
+  white-space: nowrap;
+  word-break: keep-all;
+  text-wrap: nowrap;
+  touch-action: manipulation;
+}
+
+#profile {
+  flex-wrap: nowrap;
+  align-items: stretch;
+  gap: 10px;
+}
+
+#profile .field {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+#profile > .primary {
+  flex: 0 0 auto;
+  min-width: 88px;
+  padding-inline: 18px;
+}
+
+.navbar {
+  background: #fff;
+}
+
+.nav {
+  min-width: max-content;
+  gap: clamp(13px, 1.65vw, 27px);
+  padding-inline: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-inline: contain;
+  scroll-snap-type: inline proximity;
+}
+
+.nav button {
+  min-width: max-content;
+  padding-inline: 2px;
+  scroll-snap-align: start;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.nav button:focus-visible {
+  border-radius: 6px;
+  outline-offset: -2px;
+}
+
+.nav .sell {
+  margin-inline-start: auto;
+  margin-inline-end: 0;
+  padding-inline: 10px;
+  border-radius: 6px;
+}
+
+@media (max-width: 740px) {
+  #profile > .primary {
+    min-width: 82px;
+    padding-inline: 15px;
+  }
+
+  .nav {
+    gap: 14px;
+    padding-inline: 2px;
+    scrollbar-width: none;
+  }
+
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+}
