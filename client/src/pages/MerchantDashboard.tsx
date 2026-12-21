@@ -123,6 +123,7 @@ export default function MerchantDashboard() {
   const [orderStatusFilter, setOrderStatusFilter] = useState<"all" | Order["status"]>("all");
   const [orderSyncing, setOrderSyncing] = useState(false);
   const [orderLiveNotice, setOrderLiveNotice] = useState("");
+  const [browserNotificationsEnabled, setBrowserNotificationsEnabled] = useState(() => typeof Notification !== "undefined" && Notification.permission === "granted");
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [liveProducts, setLiveProducts] = useState<LiveProduct[]>([]);
   const [productSearch, setProductSearch] = useState("");
@@ -159,6 +160,7 @@ export default function MerchantDashboard() {
   const [transactionSearch, setTransactionSearch] = useState("");
   const [transactionType, setTransactionType] = useState<"all" | "earning" | "withdrawal" | "adjustment">("all");
   const latestWalletTransactionId = useRef<number | null>(null);
+  const latestOrderId = useRef<number | null>(null);
 
   const normalizeOrders = (items: DashboardData["orders"]): Order[] => items.map(order => ({
     id: String(order.id), customer: order.customerName, product: order.items.map(item => item.productTitle).join("، ") || "طلب متجر",
@@ -203,6 +205,7 @@ export default function MerchantDashboard() {
         latestWalletTransactionId.current = nextTransactions[0]?.id ?? null;
         setPayouts(nextPayouts);
         setOrders(normalizeOrders(nextDashboard.orders));
+        latestOrderId.current = nextDashboard.orders[0]?.id ?? null;
       })
       .catch(error => setApiError(error instanceof Error ? error.message : "تعذر تحميل بيانات لوحة التاجر"))
       .finally(() => setDataLoading(false));
@@ -215,11 +218,20 @@ export default function MerchantDashboard() {
       if (!response.ok) return;
       const nextDashboard = await response.json() as DashboardData;
       const nextOrders = normalizeOrders(nextDashboard.orders);
+      const newestOrder = nextDashboard.orders[0];
+      const newestOrderId = newestOrder ? Number(newestOrder.id) : null;
+      const hasNewOrder = newestOrderId !== null && latestOrderId.current !== null && newestOrderId > latestOrderId.current;
+      latestOrderId.current = newestOrderId ?? latestOrderId.current;
       setOrders(current => {
         const changed = current.length !== nextOrders.length || current.some((order, index) => order.id !== nextOrders[index]?.id || order.status !== nextOrders[index]?.status);
-        if (changed) {
-          setOrderLiveNotice("تم تحديث حالات الطلبات مباشرة");
+        if (changed || hasNewOrder) {
+          const message = hasNewOrder ? "وصل طلب جديد إلى متجرك" : "تم تحديث حالات الطلبات مباشرة";
+          setOrderLiveNotice(message);
           window.setTimeout(() => setOrderLiveNotice(""), 6000);
+          if (hasNewOrder) {
+            void loadNotifications();
+            if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification("طلب جديد في نَسْج", { body: "طلب #" + newestOrderId + " من " + (newestOrder?.customerName ?? "عميل") });
+          }
         }
         return nextOrders;
       });
@@ -242,6 +254,12 @@ export default function MerchantDashboard() {
     } finally {
       setNotificationsLoading(false);
     }
+  };
+
+  const enableBrowserNotifications = async () => {
+    if (typeof Notification === "undefined") return;
+    const permission = await Notification.requestPermission();
+    setBrowserNotificationsEnabled(permission === "granted");
   };
 
   const markNotificationRead = async (notification: MerchantNotification) => {
@@ -535,7 +553,7 @@ export default function MerchantDashboard() {
             </div>
 
             <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
-              <article className="overflow-hidden rounded-2xl border border-[#e2e9e3] bg-white shadow-[0_4px_18px_rgba(35,69,53,0.04)]"><div className="flex flex-col justify-between gap-3 border-b border-[#edf1ed] p-5 sm:flex-row sm:items-center sm:p-6"><div><h3 className="font-bold">آخر الطلبات</h3><p className="mt-1 text-sm text-[#82948a]">تابع حالة الطلبات والشحنات الواردة إلى متجرك</p><span className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4d8a70]"><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4e9b78]" />تتبع مباشر · تحديث كل 20 ثانية</span></div><div className="relative"><Search size={16} className="absolute right-3 top-2.5 text-[#9aac9f]" /><input aria-label="بحث في الطلبات" value={search} onChange={event => setSearch(event.target.value)} placeholder="ابحث برقم الطلب..." className="h-9 w-full rounded-lg border border-[#e0e8e1] bg-[#fbfcfb] pr-9 pl-3 text-xs outline-none focus:border-[#8fb7a2] sm:w-52" /></div><select aria-label="تصفية الطلبات حسب الحالة" value={orderStatusFilter} onChange={event => setOrderStatusFilter(event.target.value as typeof orderStatusFilter)} className="h-9 rounded-lg border border-[#e0e8e1] bg-[#fbfcfb] px-2 text-xs text-[#557165]"><option value="all">كل الحالات</option><option value="جديد">جديد</option><option value="قيد التجهيز">قيد التجهيز</option><option value="تم الشحن">تم الشحن</option><option value="مكتمل">مكتمل</option></select><button onClick={() => void refreshLiveOrders()} disabled={orderSyncing} className="h-9 rounded-lg border border-[#b9d2c0] bg-white px-3 text-xs font-semibold text-[#356851] hover:bg-[#f1faf3] disabled:opacity-60">{orderSyncing ? "جارٍ…" : "تحديث مباشر"}</button></div><div className="overflow-x-auto"><table className="w-full min-w-[720px] text-right text-sm"><thead className="bg-[#fbfcfb] text-xs text-[#82948a]"><tr><th className="px-5 py-3 font-medium">رقم الطلب</th><th className="px-5 py-3 font-medium">العميل</th><th className="px-5 py-3 font-medium">المنتج</th><th className="px-5 py-3 font-medium">القيمة</th><th className="px-5 py-3 font-medium">الحالة</th><th className="px-5 py-3 font-medium">إجراء</th></tr></thead><tbody>{filteredOrders.map(order => <tr key={order.id} className="border-t border-[#f0f3f0] hover:bg-[#fcfdfc]"><td className="px-5 py-4 font-semibold text-[#356851]">{order.id}<span className="mt-1 block text-[10px] font-normal text-[#a0afa6]">{order.date}</span></td><td className="px-5 py-4 font-medium">{order.customer}</td><td className="max-w-[180px] truncate px-5 py-4 text-[#64796e]">{order.product}</td><td className="px-5 py-4 font-semibold">{formatCurrency(order.amount)} <small className="font-normal text-[#8da097]">ر.س</small></td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusStyles[order.status]}`}>{order.status}</span></td><td className="flex gap-3 px-5 py-4">{order.status === "جديد" || order.status === "قيد التجهيز" ? <button onClick={() => advanceOrder(order.id)} className="text-xs font-bold text-[#4a8b6e] hover:underline">تحديث</button> : <button className="text-xs font-bold text-[#80948a] hover:text-[#4a8b6e]">عرض</button>}<button onClick={() => loadShipping(order.id)} className="inline-flex items-center gap-1 text-xs font-bold text-[#4d79bf] hover:underline"><Truck size={14} />الشحن</button></td></tr>)}</tbody></table>{filteredOrders.length === 0 && <p className="p-8 text-center text-sm text-[#82948a]">لا توجد نتائج مطابقة.</p>}</div></article>
+              <article className="overflow-hidden rounded-2xl border border-[#e2e9e3] bg-white shadow-[0_4px_18px_rgba(35,69,53,0.04)]"><div className="flex flex-col justify-between gap-3 border-b border-[#edf1ed] p-5 sm:flex-row sm:items-center sm:p-6"><div><h3 className="font-bold">آخر الطلبات</h3><p className="mt-1 text-sm text-[#82948a]">تابع حالة الطلبات والشحنات الواردة إلى متجرك</p><span className="mt-2 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#4d8a70]"><i className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#4e9b78]" />تتبع مباشر · فحص كل 10 ثوانٍ</span></div><div className="relative"><Search size={16} className="absolute right-3 top-2.5 text-[#9aac9f]" /><input aria-label="بحث في الطلبات" value={search} onChange={event => setSearch(event.target.value)} placeholder="ابحث برقم الطلب..." className="h-9 w-full rounded-lg border border-[#e0e8e1] bg-[#fbfcfb] pr-9 pl-3 text-xs outline-none focus:border-[#8fb7a2] sm:w-52" /></div><select aria-label="تصفية الطلبات حسب الحالة" value={orderStatusFilter} onChange={event => setOrderStatusFilter(event.target.value as typeof orderStatusFilter)} className="h-9 rounded-lg border border-[#e0e8e1] bg-[#fbfcfb] px-2 text-xs text-[#557165]"><option value="all">كل الحالات</option><option value="جديد">جديد</option><option value="قيد التجهيز">قيد التجهيز</option><option value="تم الشحن">تم الشحن</option><option value="مكتمل">مكتمل</option></select><button onClick={() => void refreshLiveOrders()} disabled={orderSyncing} className="h-9 rounded-lg border border-[#b9d2c0] bg-white px-3 text-xs font-semibold text-[#356851] hover:bg-[#f1faf3] disabled:opacity-60">{orderSyncing ? "جارٍ…" : "تحديث مباشر"}</button>{!browserNotificationsEnabled && typeof Notification !== "undefined" && <button onClick={() => void enableBrowserNotifications()} className="h-9 rounded-lg border border-[#dce6df] bg-white px-3 text-xs font-semibold text-[#557165] hover:bg-[#f7fbf7]">تفعيل تنبيهات المتصفح</button>}</div><div className="overflow-x-auto"><table className="w-full min-w-[720px] text-right text-sm"><thead className="bg-[#fbfcfb] text-xs text-[#82948a]"><tr><th className="px-5 py-3 font-medium">رقم الطلب</th><th className="px-5 py-3 font-medium">العميل</th><th className="px-5 py-3 font-medium">المنتج</th><th className="px-5 py-3 font-medium">القيمة</th><th className="px-5 py-3 font-medium">الحالة</th><th className="px-5 py-3 font-medium">إجراء</th></tr></thead><tbody>{filteredOrders.map(order => <tr key={order.id} className="border-t border-[#f0f3f0] hover:bg-[#fcfdfc]"><td className="px-5 py-4 font-semibold text-[#356851]">{order.id}<span className="mt-1 block text-[10px] font-normal text-[#a0afa6]">{order.date}</span></td><td className="px-5 py-4 font-medium">{order.customer}</td><td className="max-w-[180px] truncate px-5 py-4 text-[#64796e]">{order.product}</td><td className="px-5 py-4 font-semibold">{formatCurrency(order.amount)} <small className="font-normal text-[#8da097]">ر.س</small></td><td className="px-5 py-4"><span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${statusStyles[order.status]}`}>{order.status}</span></td><td className="flex gap-3 px-5 py-4">{order.status === "جديد" || order.status === "قيد التجهيز" ? <button onClick={() => advanceOrder(order.id)} className="text-xs font-bold text-[#4a8b6e] hover:underline">تحديث</button> : <button className="text-xs font-bold text-[#80948a] hover:text-[#4a8b6e]">عرض</button>}<button onClick={() => loadShipping(order.id)} className="inline-flex items-center gap-1 text-xs font-bold text-[#4d79bf] hover:underline"><Truck size={14} />الشحن</button></td></tr>)}</tbody></table>{filteredOrders.length === 0 && <p className="p-8 text-center text-sm text-[#82948a]">لا توجد نتائج مطابقة.</p>}</div></article>
               <article className="rounded-2xl border border-[#e2e9e3] bg-white p-5 shadow-[0_4px_18px_rgba(35,69,53,0.04)] sm:p-6"><div className="flex items-center justify-between"><div><h3 className="font-bold">تنبيهات المخزون</h3><p className="mt-1 text-sm text-[#82948a]">منتجات تحتاج انتباهك</p></div><Box size={20} className="text-[#d18c4b]" /></div><div className="mt-5 space-y-4">{visibleProducts.map(product => <div key={product.name} className="flex items-center gap-3"><div className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#f2f5f1]"><Package size={19} className="text-[#789086]" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{product.name}</p><p className="mt-1 text-xs text-[#9aaa9f]">{product.category} · {product.sales} مبيعات</p></div><div className="text-left"><b className={`block text-sm ${product.stock < 10 ? "text-[#c87542]" : "text-[#4e8f6d]"}`}>{product.stock}</b><span className="text-[10px] text-[#9aaa9f]">قطعة متاحة</span></div></div>)}</div><button onClick={() => window.location.href = "/merchant?view=basic"} className="mt-5 w-full rounded-xl border border-[#d8e6db] py-2.5 text-xs font-bold text-[#477d61] hover:bg-[#f4faf5]">إدارة المخزون</button></article>
             </div>
 
