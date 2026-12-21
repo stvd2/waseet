@@ -640,7 +640,9 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     $("#foot").innerHTML =
       `<div class="wrap"><div class="footgrid"><div>${brand()}<p>نَسْج متجر متخصص في الأقمشة والمنسوجات والملابس.</p></div>
  <div><h3>حسابي</h3>${btn("account", "الملف الشخصي")}${btn("orders", "طلباتي")}${btn("fav", "المفضلة")}</div>
- <div><h3>عن نَسْج</h3>${btn("terms:about", "من نحن")}${btn("sample", "اطلب عيّنة")}</div></div>
+ <div><h3>عن نَسْج</h3>${btn("terms:about", "من نحن")}${btn("sample", "اطلب عيّنة")}</div>
+ <div><h3>خدمة العملاء</h3>${btn("track", "تتبّع طلبك")}${btn("terms:ship", "الشحن والتوصيل")}${btn("terms:return", "الإرجاع والاسترداد")}${btn("terms:protect", "حماية المشتري")}</div>
+ <div><h3>البيع على نَسْج</h3>${btn("sell", "أضف منتجك")}${btn("terms:seller", "اتفاقية البائع")}${btn("pdf", "بنود وسيط وآلية العمل PDF")}</div></div>
  <div class="footnote">نَسْج | NASJ • نسخة تجريبية • بيانات المنتجات والبائعين والتقييمات والأسعار والعروض توضيحية. لا يتم تحصيل أموال أو إرسال طلبات للناقل. تُحفظ السلة والطلبات التجريبية في حساب ضيف مرتبط بهذا المتصفح. المقاسات المعروضة أمثلة توضيحية. صور التشكيلة من مشروع نَسْج، وصور المنتجات الأخرى من DummyJSON وصور حملة الشتاء من Unsplash.</div></div>`;
   }
   function dialog(t, s, cl = "") {
