@@ -200,12 +200,8 @@ export default defineConfig({
           ) {
             return "react-vendor";
           }
-          if (normalizedId.includes("/node_modules/recharts/") || normalizedId.includes("/node_modules/d3-")) {
-            return "charts-vendor";
-          }
-          if (normalizedId.includes("/node_modules/lucide-react/") || normalizedId.includes("/node_modules/@radix-ui/")) {
-            return "ui-vendor";
-          }
+          // Keep the remaining dependencies together. Splitting Recharts/D3 or
+          // Radix independently can introduce Rollup initialization cycles.
           return "vendor";
         },
       },
