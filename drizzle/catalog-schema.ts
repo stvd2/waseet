@@ -23,6 +23,8 @@ export const storeProducts = pgTable("store_products", {
   reviewCount: integer("review_count").notNull().default(0),
   origin: varchar("origin", { length: 80 }).notNull().default(""),
   condition: varchar("condition", { length: 40 }).notNull().default("جديد"),
+  colors: jsonb("colors").$type<string[]>().notNull().default([]),
+  designs: jsonb("designs").$type<string[]>().notNull().default([]),
   sizes: jsonb("sizes").$type<string[]>().notNull().default([]),
   visible: boolean("visible").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
