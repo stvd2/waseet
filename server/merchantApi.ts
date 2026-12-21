@@ -13,6 +13,7 @@ import {
   merchantShipments,
   merchantWalletTransactions,
   merchantWallets,
+  storeCategories,
   storeProducts,
 } from "../drizzle/catalog-schema.js";
 import { getCatalogDb } from "./catalogDb.js";
@@ -192,6 +193,11 @@ router.get("/api/merchant/reports", merchantOnly, async (req: MerchantRequest, r
     db.select().from(inventoryVariants).innerJoin(merchantProducts, eq(inventoryVariants.merchantProductId, merchantProducts.id)).where(eq(merchantProducts.merchantId, req.merchant!.merchantId)).limit(5000),
   ]);
   const items = orders.length ? await db.select().from(merchantOrderItems).where(inArray(merchantOrderItems.orderId, orders.map(order => order.id))).limit(20000) : [];
+  const productCategories = await db.select({ merchantProductId: merchantProducts.id, categoryName: storeCategories.name })
+    .from(merchantProducts)
+    .innerJoin(storeProducts, eq(merchantProducts.productId, storeProducts.id))
+    .innerJoin(storeCategories, eq(storeProducts.categoryId, storeCategories.id))
+    .where(eq(merchantProducts.merchantId, req.merchant!.merchantId));
   const completed = orders.filter(order => ["delivered", "completed"].includes(order.status));
   const cancelled = orders.filter(order => ["cancelled", "returned"].includes(order.status));
   const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
@@ -217,10 +223,23 @@ router.get("/api/merchant/reports", merchantOnly, async (req: MerchantRequest, r
     productMap.set(item.productTitle, current);
   }
   const topProducts = [...productMap.values()].sort((a, b) => b.sales - a.sales).slice(0, 10);
+  const categoryNames = new Map(productCategories.map(row => [String(row.merchantProductId), row.categoryName]));
+  const categoryMap = new Map<string, { name: string; sales: number; quantity: number }>();
+  for (const item of items) {
+    const order = orders.find(candidate => candidate.id === item.orderId);
+    if (!order || !["delivered", "completed"].includes(order.status)) continue;
+    const name = categoryNames.get(String(item.merchantProductId)) ?? "غير مصنف";
+    const current = categoryMap.get(name) ?? { name, sales: 0, quantity: 0 };
+    current.sales += item.quantity * item.unitPrice;
+    current.quantity += item.quantity;
+    categoryMap.set(name, current);
+  }
+  const categoryTotal = [...categoryMap.values()].reduce((total, category) => total + category.sales, 0);
+  const categorySales = [...categoryMap.values()].sort((a, b) => b.sales - a.sales).slice(0, 10).map(category => ({ ...category, percentage: categoryTotal ? Number(((category.sales / categoryTotal) * 100).toFixed(1)) : 0 }));
   const statusCounts = orders.reduce<Record<string, number>>((result, order) => { result[order.status] = (result[order.status] ?? 0) + 1; return result; }, {});
   const paymentCounts = orders.reduce<Record<string, number>>((result, order) => { result[order.paymentStatus] = (result[order.paymentStatus] ?? 0) + 1; return result; }, {});
   const availableInventory = inventory.reduce((total, row) => total + row.inventory_variants.onHand - row.inventory_variants.reserved, 0);
-  res.set("Cache-Control", "private, no-store").json({ period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), days }, kpis: { orders: orders.length, completedOrders: completed.length, cancelledOrders: cancelled.length, grossSales, shippingRevenue, commissions, netSales: grossSales + shippingRevenue - commissions, averageOrderValue: completed.length ? Math.round(grossSales / completed.length) : 0, conversionRate: orders.length ? Number(((completed.length / orders.length) * 100).toFixed(1)) : 0, availableInventory, lowStock: inventory.filter(row => row.inventory_variants.onHand - row.inventory_variants.reserved <= row.inventory_variants.reorderPoint).length }, dailySales, topProducts, statusCounts, paymentCounts });
+  res.set("Cache-Control", "private, no-store").json({ period: { from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10), days }, kpis: { orders: orders.length, completedOrders: completed.length, cancelledOrders: cancelled.length, grossSales, shippingRevenue, commissions, netSales: grossSales + shippingRevenue - commissions, averageOrderValue: completed.length ? Math.round(grossSales / completed.length) : 0, conversionRate: orders.length ? Number(((completed.length / orders.length) * 100).toFixed(1)) : 0, availableInventory, lowStock: inventory.filter(row => row.inventory_variants.onHand - row.inventory_variants.reserved <= row.inventory_variants.reorderPoint).length }, dailySales, topProducts, categorySales, statusCounts, paymentCounts });
 });
 
 router.get("/api/merchant/wallet", merchantOnly, async (req: MerchantRequest, res) => {
