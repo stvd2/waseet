@@ -110,7 +110,7 @@ describe("NASJ storefront", () => {
     for (const src of [
       ...paths,
       "/catalog/p45.avif",
-      "/terms/Waseet.pdf",
+      "/terms/Nasj.pdf",
       "/brand/nasj.png",
       "/videos/waseet-hero.mp4",
     ]) {

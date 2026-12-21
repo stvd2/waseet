@@ -1015,7 +1015,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   }
 
   function pdf() {
-    window.open("/terms/Waseet.pdf", "_blank", "noopener,noreferrer");
+    window.open("/terms/Nasj.pdf", "_blank", "noopener,noreferrer");
   }
   const garments = [
     [48, "فستان مناسبات", "Occasion dress"],
