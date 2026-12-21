@@ -97,7 +97,7 @@ describe("NASJ storefront", () => {
   it("keeps the enlarged logo, the quiet home layout, and all product images", () => {
     const { act, find } = setup();
     const header = find("#top").innerHTML;
-    expect(header).toContain("/brand/nasj.png");
+    expect(header).toContain("/brand/nasj-512.png");
     expect(header).not.toContain("nasjType");
     expect(find("#main").innerHTML.match(/class="card"/g)).toHaveLength(3);
     act("all");

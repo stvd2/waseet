@@ -2,7 +2,7 @@ import { catalog, photoCounts } from "./inventory.js";
 import { policies } from "./policies.js";
 import { restoreStore } from "./storage.js";
 const media = {
-  logo: "/brand/nasj.png",
+  logo: "/brand/nasj-512.png",
   cover: "/catalog/p45.avif",
   hero: "/videos/waseet-hero.mp4",
 };
