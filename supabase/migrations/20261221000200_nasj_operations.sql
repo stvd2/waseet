@@ -112,5 +112,15 @@ $fn$;
 revoke all on function public.nasj_coupon_checkout(uuid,jsonb,text,text,boolean,numeric,text) from public, anon, authenticated;
 grant execute on function public.nasj_coupon_checkout(uuid,jsonb,text,text,boolean,numeric,text) to authenticated;
 
+alter table nasj_ops.accounts enable row level security;
+create policy runtime_access on nasj_ops.accounts for all to nasj_store_runtime using(true) with check(true);
+alter table nasj_ops.coupons enable row level security;
+create policy runtime_access on nasj_ops.coupons for all to nasj_store_runtime using(true) with check(true);
+alter table nasj_ops.terms enable row level security;
+create policy runtime_access on nasj_ops.terms for all to nasj_store_runtime using(true) with check(true);
+alter table nasj_ops.listings enable row level security;
+create policy runtime_access on nasj_ops.listings for all to nasj_store_runtime using(true) with check(true);
+alter table nasj_ops.photos enable row level security;
+create policy runtime_access on nasj_ops.photos for all to nasj_store_runtime using(true) with check(true);
 notify pgrst, 'reload schema';
 commit;

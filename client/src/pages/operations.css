@@ -1,0 +1,112 @@
+.desk,
+.opsTabs {
+  font-family: Tahoma, Arial, sans-serif;
+  line-height: 1.75;
+  color: #173832;
+  overflow-wrap: anywhere;
+}
+.desk {
+  display: grid;
+  gap: 1rem;
+  background: white;
+  padding: clamp(16px, 3vw, 32px);
+  border: 1px solid #dbe5e2;
+  border-radius: 16px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.desk article,
+.desk form,
+.desk label {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.desk article,
+.desk form {
+  padding: 16px;
+  border: 1px solid #dbe5e2;
+  border-radius: 12px;
+}
+.desk article form {
+  border: none;
+  padding: 0;
+}
+.desk label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.desk textarea,
+.desk select,
+.desk input:not([type="checkbox"]) {
+  display: block;
+  border-radius: 8px;
+  background: white;
+  border: 1px solid #c7d7d2;
+  width: 100%;
+  padding: 9px 12px;
+  font-weight: 400;
+  min-height: 44px;
+}
+.desk textarea {
+  min-height: 105px;
+  resize: vertical;
+}
+.desk h2,
+.desk h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+.desk a {
+  color: #086653;
+  text-decoration: underline;
+}
+.deskLine,
+.desk .deskLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.opsTabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 7px;
+}
+.opsTabs button {
+  background: white;
+  border: 1px solid #dbe5e2;
+  border-radius: 9px;
+  font-size: 14px;
+  min-height: 46px;
+  font-weight: 700;
+  padding: 6px;
+}
+.opsTabs [aria-pressed="true"],
+.desk button:not([data-variant="outline"]) {
+  background: #145f51;
+  color: white;
+}
+.opsTabs button:hover {
+  border-color: #145f51;
+}
+.desk button {
+  height: auto;
+  min-height: 40px;
+  white-space: normal;
+}
+.desk button:disabled {
+  opacity: 0.6;
+}
+@media (max-width: 780px) {
+  .opsTabs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .desk article,
+  .desk form {
+    padding: 10px;
+  }
+  .deskLine > * {
+    max-width: 100%;
+  }
+}

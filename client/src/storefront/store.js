@@ -173,7 +173,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   ];
   const suppliedCategories = Array.isArray(storeData?.categories) ? storeData.categories : null;
   const visibleCategoryIds = new Set(suppliedCategories ? suppliedCategories.map(item => item.id) : cats.map((_, i) => i));
-  suppliedCategories?.forEach(item => { cats[item.id] = item.name; });
+  suppliedCategories?.forEach(item => { cats[item.id] = esc(item.name); });
   const departments = [10, 7, 11, 2, 4, 5, 3, 9, 0, 1, 6, 8]
       .filter(id => visibleCategoryIds.has(id))
       .concat((suppliedCategories || []).map(item => item.id).filter(id => id >= 12)),
@@ -248,10 +248,10 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     suppliedProducts.forEach(item => {
       const id = Number(item.id);
       const row = {
-        id, brand: item.brand || "نَسْج", title: item.title || item.name || "", price: Number(item.price),
+        id, brand: esc(item.brand || "نَسْج"), title: esc(item.title || item.name || ""), price: Number(item.price),
         before: Number(item.compareAtPrice ?? item.before ?? item.price), cat: Number(item.categoryId ?? item.cat),
-        path: item.path || item.image || "", keys: item.searchKeywords || item.keys || "", seller: item.seller || item.brand || "نَسْج",
-        origin: item.origin || (id >= 45 ? "نَسْج" : ""), off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
+        path: item.path || item.image || "", keys: item.searchKeywords || item.keys || "", seller: esc(item.seller || item.brand || "نَسْج"),
+        origin: esc(item.origin || (id >= 45 ? "نَسْج" : "")), off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
         count: Number(item.reviewCount ?? item.reviews ?? item.count ?? 0), used: item.condition === "مستعمل" || item.used === true,
         imageUrls: Array.isArray(item.imageUrls) ? item.imageUrls : item.image ? [item.image] : [], visible: true,
       };
@@ -276,7 +276,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         k +
         ".webp");
   const img = (id, k = 1, late = false) =>
-    `<img ${late ? 'loading="lazy"' : ""} data-product="${id}" src="${photo(id, k)}" alt="${esc(R(id).title)}" decoding="async">`;
+    `<img ${late ? 'loading="lazy"' : ""} data-product="${id}" src="${esc(photo(id, k))}" alt="${esc(R(id).title)}" decoding="async">`;
   const stateKey = "waseet.store.v1";
   let db = {
     fav: [],
@@ -345,8 +345,9 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       if (signal.aborted || !db.cart.length) return;
       const city = form.get("city"), method = form.get("method"), protect = !!form.get("protect");
       const items = db.cart.map(({id, qty, size}) => ({ id, qty, size }));
-      const total = totals(items, protect).total;
-      const signature = JSON.stringify([items, city, method, protect, total]);
+      const applied=coupon?.code;
+      const total = totals(items, protect,coupon).total;
+      const signature = JSON.stringify([items, city, method, protect, total,applied]);
       let retry;
       try { retry = JSON.parse(localStorage.getItem(pendingOrder) || "null"); } catch {}
       if (retry?.signature !== signature) {
@@ -354,7 +355,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         localStorage.setItem(pendingOrder, JSON.stringify(retry));
       }
       await writes;
-      const receipt = await cloud.checkout(retry.id, items, city, method, protect, total);
+      const receipt = await cloud.checkout(retry.id, items, city, method, protect, total,...(applied?[applied]:[]));
       if (signal.aborted) return;
       db.orders = [receipt, ...db.orders.filter(o => o.id !== receipt.id)];
       db.city = city;
@@ -810,17 +811,19 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     header();
     return true;
   }
-  function totals(cart = db.cart, protect = false) {
+  function totals(cart = db.cart, protect = false, promo=null) {
     const goods = cart.reduce((sum, i) => sum + Math.round(R(i.id).price * 100) * i.qty, 0) / 100,
       ship = new Set(cart.map(i => R(i.id).seller)).size * 25,
       fee = protect && goods ? 5 : 0;
-    return { goods, ship, fee, total: Math.round((goods + ship + fee) * 100) / 100 };
+    const discount=promo?Math.round(Math.round(goods*100)*promo.percent/100)/100:0;
+    return {goods,ship,fee,discount,total:Math.round((goods+ship+fee-discount)*100)/100};
   }
   function summary(b) {
     return (
       '<div class="summary">' +
       [
         ["قيمة المنتجات", b.goods],
+        ...(b.discount?[["خصم الكود",-b.discount]]:[]),
         ["الشحن من الباب إلى الباب", b.ship],
         ...(b.fee ? [["حماية المشتري الاختيارية", b.fee]] : []),
         ["الإجمالي", b.total],
@@ -864,7 +867,26 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
           "<option " + (c === db.city ? "selected" : "") + ">" + c + "</option>"
       )
       .join("");
+  let coupon=null;
+  async function checkCoupon(){
+    const field=$("#promo");
+    const code=field.value.trim().toUpperCase();
+    const result=$("#couponResult");
+    if(!code||placing)return;
+    coupon=null;
+    result.textContent="جارٍ التحقق…";
+    try{
+      const res=await fetch("/api/coupon",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code}),signal});
+      const data=await res.json();
+      if(field!==$("#promo")||code!==field.value.trim().toUpperCase())return;
+      if(!res.ok||data.code!==code||!Number.isInteger(data.percent))throw Error();
+      coupon=data;
+      result.textContent="تم تطبيق خصم "+data.percent+"٪ على المنتجات";
+    }catch{result.textContent="تعذّر تطبيق الكود. تحقق من الكود وصلاحيته."}
+    if(field===$("#promo"))$("#breakdown").innerHTML=summary(totals(db.cart,$("#protection").checked,coupon));
+  }
   function checkout() {
+    coupon=null;
     if (!db.cart.length) return cart();
     dialog(
       "مراجعة الطلب",
@@ -873,6 +895,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
  <div><b>طريقة الدفع التجريبية</b><div class="row wrapline margin">${["مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div></div>
  <div class="info"><label class="check"><input id="protection" type="checkbox" name="protect"><span><b>حماية إضافية للطلب مقابل 5 ر.س</b>متابعة خاصة لمطالبة النقل. حقوقك النظامية محفوظة دون الاشتراك.</span></label></div>
  <label>نتيجة محاكاة الدفع<select name="scenario" class="full"><option value="approved">قبول الدفع التجريبي</option><option value="declined">رفض الدفع واختبار إعادة المحاولة</option></select></label>
+ ${cloud?'<label>كود الخصم (اختياري)</label><div class="row"><input id="promo" name="promo" class="field" aria-label="كود الخصم" maxlength="24" dir="ltr">'+btn("coupon","تطبيق","secondary")+'</div><div role="status" id="couponResult"></div>':""}
  <div id="breakdown">${summary(totals())}</div><label class="check"><input type="checkbox" required name="ok"><span>راجعت الإجمالي وأوافق على شروط الشحن والإرجاع.</span></label>
  <div class="pair">${btn("terms:ship", "الشحن", "link")}${btn("terms:return", "الإرجاع", "link")}${btn("pdf", "كامل البنود", "link")}</div><button class="primary full">تأكيد الطلب التجريبي</button>${btn("cart", "تعديل السلة", "link")}</form>`,
       "side"
@@ -880,6 +903,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   }
   function order(form) {
     if (!db.cart.length) return;
+    if (form.get("promo")?.trim()&&!coupon)return toast("طبّق الكود أو امسح الحقل قبل التأكيد");
     if (form.get("scenario") === "declined") return toast("رفض الدفع التجريبي. لم يُنشأ طلب وسلتك محفوظة.");
     if (cloud) return placeDemo(form);
     db.city = form.get("city");
@@ -923,7 +947,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
                   " • " +
                   esc(o.city) +
                   '</p><div class="status">' +
-                  (o.issue ? "اعتراض قيد المراجعة" : statuses[o.step]) +
+                  (o.issue ? (o.reply?.resolved?"تم حل الاعتراض":o.reply?"ردّت الإدارة":"اعتراض قيد المراجعة") : statuses[o.step]) +
                   "</div></div>" +
                   price(o.amount.total),
                 "option"
@@ -967,18 +991,20 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       `<div class="stack"><div class="notice">محاكاة فقط • لم يُخصم أي مبلغ ولم تُرسل شحنة حقيقية.</div>${demo}<div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
  <div class="info stack">${statuses.map((s, j) => '<div class="row ' + (j <= o.step ? "status" : "muted") + '">' + (j <= o.step ? ico("check") : '<span style="width:20px">○</span>') + s + "</div>").join("")}</div>
  ${lines}${summary(o.amount)}
- ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + " • قيد المراجعة التجريبية</b>" + esc(o.issue) + "<p>لم يرسل البلاغ لأي جهة.</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
+ ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + (o.reply?.resolved?" • مغلق":" • قيد المراجعة")+"</b><p>"+esc(o.issue)+"</p><p>"+(o.reply?"رد الإدارة • "+esc(o.reply.response):o.cloud?"وصل اعتراضك إلى المتجر. حدّث الصفحة لمتابعة الرد.":"محفوظ على هذا الجهاز فقط")+"</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
  ${btn("orders", "جميع الطلبات", "link")}</div>`,
       "side"
     );
   }
   function terms(k) {
+    const edits=storeData?.terms?.find(row=>row.topic===k)?.sections;
     if (Object.hasOwn(customerGuides, k)) {
-      const [title, intro, ...sections] = customerGuides[k];
+      const [title, intro, ...base] = customerGuides[k];
+      const sections=edits||base;
       const related = k === "return" ? "protect" : "return";
       dialog(title, `<article class="policyGuide">
         <header><span class="nasjIcon"><img alt="" src="${logoSrc}"></span><p>${esc(intro)}</p></header>
-        <aside><strong>نسخة تجريبية</strong> لا تُحصّل مبالغ ولا تُنفّذ شحنات أو استردادات فعلية. يبقى الاعتراض ضمن الطلب التجريبي ولا يُرسل لأي جهة.</aside>
+        <aside><strong>نسخة تجريبية</strong> لا تُحصّل مبالغ ولا تُنفّذ شحنات أو استردادات فعلية. يصل اعتراض الطلب المتزامن إلى إدارة نَسْج فقط.</aside>
         ${sections.map(([heading, body]) => `<section><h3>${esc(heading)}</h3><p>${esc(body)}</p></section>`).join("")}
         <footer>
           ${btn("orders", "طلباتي", "primary")}
@@ -992,7 +1018,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     dialog(
       title,
       '<div class="stack">' +
-        ps.map(p => "<p>" + p + "</p>").join("") +
+        (edits?edits.map(([h,p])=>"<section><h3>"+esc(h)+"</h3><p>"+esc(p)+"</p></section>"):ps.map(p => "<p>" + esc(p) + "</p>")).join("") +
         btn("pdf", "عرض جميع البنود PDF", "primary") +
         btn("close", "إغلاق", "secondary") +
         "</div>"
@@ -1009,6 +1035,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
           ["fav", "heart", "المفضلة"],
           ["city", "pin", "التوصيل إلى " + esc(db.city)],
           ["sell", "shop", "البيع على نَسْج"],
+          ["merchant","shop","دخول التاجر"],
           ["terms:protect", "shield", "حماية المشتري"],
           ["terms:return", "undo", "الإرجاع والاسترداد"],
           ["pdf", "document", "البنود الكاملة PDF"],
@@ -1500,6 +1527,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         header();
         cart();
         break;
+      case "merchant": window.location.assign("/merchant");return;
+      case "coupon":return checkCoupon();
       case "checkout":
         checkout();
         break;
@@ -1525,7 +1554,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       case "dispute":
         dialog(
           "اعتراض على الطلب " + k,
-          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. سيحفظ البلاغ ضمن الطلب التجريبي.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
+          `<form class="stack" id="issue" data-key="${k}"><p>اختر سبب الاعتراض. تطّلع الإدارة على بلاغات الطلبات المتزامنة. تجنّب إدخال بيانات حساسة.</p><select name="reason"><option>تأخر الشحن</option><option>منتج غير مطابق</option><option>المنتج تالف</option><option>لم أستلم الشحنة</option><option>طلب إرجاع</option><option>سبب آخر</option></select><textarea class="field" name="text" rows="4" maxlength="400" required placeholder="اشرح المشكلة دون بيانات شخصية"></textarea><button class="primary">تسجيل الاعتراض التجريبي</button>${btn("order:" + k, "العودة إلى الطلب", "link")}</form>`
         );
         break;
       case "terms":
@@ -1626,6 +1655,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     }
   });
   listen("input", e => {
+    if(e.target.id==="promo"){coupon=null;$("#couponResult").textContent="";$("#breakdown").innerHTML=summary(totals(db.cart,$("#protection").checked));return;}
     let v = e.target.value;
     if (e.target.closest("#sampleForm") && (e.target.name === "designCustomColor" || e.target.name === "designColorOther")) syncSampleColorSummary(e.target.closest("#sampleForm"));
     if (e.target.name === "query") suggest(v);
@@ -1644,7 +1674,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       return;
     }
     if (t.id === "protection") {
-      $("#breakdown").innerHTML = summary(totals(db.cart, t.checked));
+      $("#breakdown").innerHTML = summary(totals(db.cart, t.checked,coupon));
       return;
     }
     if (t.id === "scope") {
