@@ -1,5 +1,5 @@
 import { catalog, photoCounts } from "./inventory.js";
-import { policies } from "./policies.js";
+import { policies, customerGuides } from "./policies.js";
 import { restoreStore } from "./storage.js";
 const media = {
   logo: "/brand/nasj-512.png",
@@ -40,6 +40,10 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     right: '<path d="m9 5 7 7-7 7"/>',
     grid: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     bolt: '<path d="M13 2 3 14h8l-1 8 11-13h-9l1-7Z"/>',
+    document: '<path d="M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h5"/>',
+    undo: '<path d="M9 4 3 10l6 6M3 10h11a6 6 0 0 1 0 12h-2"/>',
+    pause: '<path d="M8 5v14M16 5v14" stroke-width="3"/>',
+    resume: '<path d="M7 4v16l12-8Z" fill="currentColor"/>',
     truck:
       '<path d="M3 17H1V5h13v12H8m6-9h5l4 5v4h-2m-5 0h-2M2 9h6M2 12h4"/><circle cx="5.5" cy="17.5" r="2.5"/><circle cx="18.5" cy="17.5" r="2.5"/>',
     plus: '<path d="M5 12h14M12 5v14"/>',
@@ -74,6 +78,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     `<button type="button" class="${cl}" data-do="${a}" ${label ? 'aria-label="' + esc(label) + '"' : ""}>${t}</button>`;
 
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+  let slidesPaused = false;
   let brandPaused = false;
   try {
     brandPaused = localStorage.getItem("nasj.pauseLogo") === "yes";
@@ -427,10 +432,17 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       .map(([a, i, t]) => btn(a, ico(i) + t, view === a ? "on" : ""))
       .join("");
   }
+  function slideToggle() {
+    return btn("slides", ico(slidesPaused ? "resume" : "pause"), "slideToggle",
+      slidesPaused ? "تشغيل تبديل الصور" : "إيقاف تبديل الصور");
+  }
   function storefront() {
     return `<section class="feature" aria-label="تشكيلة نَسْج">
  <div><p class="eyebrow">أزياء من تركيا ومصر</p><h1>أزياء عائلتك،<br><span>من المصنع لبابك</span></h1>${btn("nasj", "تسوّق التشكيلة" + ico("left"), "primary")}</div>
- <button class="cover" type="button" data-do="movie:hero" aria-label="شاهد فيديو التشكيلة"><img src="${media.cover}" alt="تشكيلة المعاطف النسائية والرجالية" fetchpriority="high"><span class="play"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3L21 12L6 21Z"/></svg>شاهد الفيديو</span></button>
+ <section class="heroPhotos${slidesPaused ? " paused" : ""}" aria-label="صور التشكيلة">
+ <button class="cover" type="button" data-do="movie:hero" aria-label="شاهد فيديو التشكيلة"><img src="${media.cover}" alt="تشكيلة المعاطف النسائية والرجالية" fetchpriority="high"><img src="/catalog/p40.avif" alt="" decoding="async"><img src="/catalog/p43.avif" alt="" decoding="async"><span class="play"><svg viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M6 3L21 12L6 21Z"/></svg>شاهد الفيديو</span></button>
+ ${slideToggle()}
+ </section>
  </section>`;
   }
   function heart(id, cls = "heart") {
@@ -961,7 +973,22 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     );
   }
   function terms(k) {
-    let [title, ...ps] = policies[k];
+    if (Object.hasOwn(customerGuides, k)) {
+      const [title, intro, ...sections] = customerGuides[k];
+      const related = k === "return" ? "protect" : "return";
+      dialog(title, `<article class="policyGuide">
+        <header><span class="nasjIcon"><img alt="" src="${logoSrc}"></span><p>${esc(intro)}</p></header>
+        <aside><strong>نسخة تجريبية</strong> لا تُحصّل مبالغ ولا تُنفّذ شحنات أو استردادات فعلية. يبقى الاعتراض ضمن الطلب التجريبي ولا يُرسل لأي جهة.</aside>
+        ${sections.map(([heading, body]) => `<section><h3>${esc(heading)}</h3><p>${esc(body)}</p></section>`).join("")}
+        <footer>
+          ${btn("orders", "طلباتي", "primary")}
+          ${btn("terms:" + related, customerGuides[related][0], "secondary")}
+          <a class="guideLink" href="/terms/Nasj.pdf" target="_blank" rel="noopener noreferrer">${ico("document")}البنود الكاملة <bdi>PDF</bdi></a>
+        </footer>
+      </article>`, "side");
+      return;
+    }
+    const [title, ...ps] = policies[k];
     dialog(
       title,
       '<div class="stack">' +
@@ -983,10 +1010,11 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
           ["city", "pin", "التوصيل إلى " + esc(db.city)],
           ["sell", "shop", "البيع على نَسْج"],
           ["terms:protect", "shield", "حماية المشتري"],
-          ["terms:return", "truck", "الإرجاع والاسترداد"],
-          ["pdf", "bag", "البنود الكاملة PDF"],
+          ["terms:return", "undo", "الإرجاع والاسترداد"],
+          ["pdf", "document", "البنود الكاملة PDF"],
         ]
           .map(([a, i, t]) =>
+            (a === "terms:protect" ? '<h3 class="guideHeading">حقوق المشتري والبنود</h3>' : "") +
             btn(
               a,
               '<span class="row">' + ico(i) + t + "</span>" + ico("left"),
@@ -1510,6 +1538,16 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         } catch {}
         changeLogo();
         break;
+      case "slides": {
+        const gallery = $(".heroPhotos");
+        if (!gallery) break;
+        slidesPaused = !slidesPaused;
+        gallery.classList.toggle("paused", slidesPaused);
+        const toggle = $(".slideToggle");
+        toggle.innerHTML = ico(slidesPaused ? "resume" : "pause");
+        toggle.setAttribute("aria-label", slidesPaused ? "تشغيل تبديل الصور" : "إيقاف تبديل الصور");
+        break;
+      }
       case "movie": {
         if (k === "logo") {
           dialog(
