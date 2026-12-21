@@ -127,3 +127,19 @@
 .mn-cover .mn-art{width:60%;margin-inline-start:-12%;margin-bottom:8px}
 .mn-cover>div{position:relative;z-index:1}
 }
+
+.mn-variants{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.mn-variants>p{grid-column:1/-1;margin:0;color:var(--mute);font-size:14px}
+.mn-options{border:1px solid var(--line);border-radius:14px;margin:0;padding:12px;display:flex;flex-direction:column;gap:14px}
+.mn-options legend{padding:0 6px;font-weight:700}
+.mn-options legend small{color:var(--green)}
+.mn-chips,.mn-custom{display:flex;gap:7px}
+.mn-chips{flex-wrap:wrap}
+.mn .mn-chips button{padding:5px 11px;min-height:38px;max-width:100%;font-size:14px;border-radius:12px;border:1px solid var(--line);background:white;gap:5px}
+.mn .mn-chips button[aria-pressed=true]{background:#e6f5ee;color:#125444;border-color:var(--green)}
+.mn-chips i{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1px #0002}
+.mn-custom{margin-top:auto}
+.mn .mn-custom button{flex:0 0 44px;border-radius:10px;color:white;background:var(--green)}
+.mn .mn-custom button:not(:disabled):hover{background:var(--ink);color:white}
+.mn .mn-custom input{font-size:14px}
+@media(max-width:900px){.mn-variants{grid-template-columns:1fr}}
