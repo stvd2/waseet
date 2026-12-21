@@ -49,6 +49,7 @@ type Order = {
 };
 
 type LiveProduct = { id: number; title: string; categoryId: number; price: number; imageUrls: string[]; visible: boolean };
+type MerchantNotification = { id: number; eventType: string; subject: string; body: string; readAt: string | null; createdAt: string; orderId: number | null };
 type ShippingData = { shipment: { carrier: string; trackingNumber: string; status: string; estimatedDelivery: string | null; lastEvent: string } | null; events: Array<{ id: number; status: string; description: string; location: string; occurredAt: string }> };
 type ReportData = { period: { from: string; to: string; days: number }; kpis: { orders: number; completedOrders: number; cancelledOrders: number; grossSales: number; shippingRevenue: number; commissions: number; netSales: number; averageOrderValue: number; conversionRate: number; availableInventory: number; lowStock: number }; dailySales: Array<{ date: string; label: string; sales: number; orders: number }>; topProducts: Array<{ productTitle: string; quantity: number; sales: number }>; categorySales: Array<{ name: string; sales: number; quantity: number; percentage: number }>; statusCounts: Record<string, number>; paymentCounts: Record<string, number> };
 type WalletData = { id: number; currency: string; availableBalance: number; pendingBalance: number; lifetimeEarnings: number; totalWithdrawn: number };
@@ -129,6 +130,9 @@ export default function MerchantDashboard() {
   const [shippingForm, setShippingForm] = useState({ carrier: "", trackingNumber: "", status: "pending", estimatedDelivery: "", description: "", location: "" });
   const [shippingSaving, setShippingSaving] = useState(false);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [notifications, setNotifications] = useState<MerchantNotification[]>([]);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [notificationsLoading, setNotificationsLoading] = useState(false);
   const [reports, setReports] = useState<ReportData | null>(null);
   const [reportFrom, setReportFrom] = useState("");
   const [reportTo, setReportTo] = useState("");
@@ -171,12 +175,13 @@ export default function MerchantDashboard() {
         if (!dashboardResponse.ok || !productsResponse.ok || !notificationsResponse.ok || !reportsResponse.ok || !walletResponse.ok || !transactionsResponse.ok || !payoutsResponse.ok) throw new Error("تعذر تحميل بيانات لوحة التاجر");
         const nextDashboard = await dashboardResponse.json() as DashboardData;
         const nextProducts = await productsResponse.json() as LiveProduct[];
-        const notificationSummary = await notificationsResponse.json() as { unread?: number };
+        const notificationSummary = await notificationsResponse.json() as { unread?: number; notifications?: MerchantNotification[] };
         const nextReports = await reportsResponse.json() as ReportData;
         const nextWallet = await walletResponse.json() as WalletData;
         const nextTransactions = await transactionsResponse.json() as WalletTransaction[];
         const nextPayouts = await payoutsResponse.json() as Payout[];
         setUnreadNotifications(notificationSummary.unread ?? 0);
+        setNotifications(notificationSummary.notifications ?? []);
         setReports(nextReports);
         setReportFrom(nextReports.period.from);
         setReportTo(nextReports.period.to);
@@ -198,6 +203,27 @@ export default function MerchantDashboard() {
       .catch(error => setApiError(error instanceof Error ? error.message : "تعذر تحميل بيانات لوحة التاجر"))
       .finally(() => setDataLoading(false));
   }, []);
+
+  const loadNotifications = async () => {
+    setNotificationsLoading(true);
+    try {
+      const response = await fetch("/api/merchant/notifications", { credentials: "include", cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json() as { unread?: number; notifications?: MerchantNotification[] };
+      setUnreadNotifications(data.unread ?? 0);
+      setNotifications(data.notifications ?? []);
+    } finally {
+      setNotificationsLoading(false);
+    }
+  };
+
+  const markNotificationRead = async (notification: MerchantNotification) => {
+    if (notification.readAt) return;
+    const response = await fetch(`/api/merchant/notifications/${notification.id}/read`, { method: "PATCH", credentials: "include", headers: { "Content-Type": "application/json" }, body: "{}" });
+    if (!response.ok) return;
+    setNotifications(items => items.map(item => item.id === notification.id ? { ...item, readAt: new Date().toISOString() } : item));
+    setUnreadNotifications(value => Math.max(0, value - 1));
+  };
 
   const refreshReports = async () => {
     setReportsLoading(true);
@@ -445,7 +471,7 @@ export default function MerchantDashboard() {
         <section className="min-w-0 flex-1">
           <header className="sticky top-0 z-20 flex h-[88px] items-center justify-between border-b border-[#e3e9e4] bg-[#f7f8f6]/95 px-4 backdrop-blur sm:px-7 lg:px-10">
             <div className="flex items-center gap-3"><button aria-label="فتح القائمة" className="rounded-xl border border-[#dde6e0] bg-white p-2.5 lg:hidden" onClick={() => setSidebarOpen(true)}><Menu size={20} /></button><div><p className="text-sm text-[#789086]">الاثنين، 21 ديسمبر 2026</p><h1 className="mt-1 text-xl font-bold sm:text-2xl">صباح الخير، سارة <span aria-hidden="true">👋</span></h1></div></div>
-            <div className="flex items-center gap-2 sm:gap-4"><button onClick={() => setDarkMode(value => !value)} aria-label={darkMode ? "تفعيل المظهر الفاتح" : "تفعيل المظهر الداكن"} className="rounded-xl border border-[#dde6e0] bg-white p-2.5 text-[#496359] hover:border-[#aac4b6]">{darkMode ? <Sun size={17} /> : <Moon size={17} />}</button><button onClick={printCurrentPage} className="hidden rounded-xl border border-[#dde6e0] bg-white px-3 py-2.5 text-xs font-semibold text-[#496359] hover:border-[#aac4b6] sm:inline-flex">طباعة الصفحة</button><button aria-label={`الإشعارات${unreadNotifications ? `، ${unreadNotifications} غير مقروء` : ""}`} className="relative rounded-xl border border-[#dde6e0] bg-white p-2.5 text-[#496359] hover:border-[#aac4b6]"><Bell size={19} />{unreadNotifications > 0 && <span className="absolute -right-2 -top-2 min-w-5 rounded-full border-2 border-[#f7f8f6] bg-[#e7a45f] px-1 text-center text-[10px] font-bold text-[#173d33]">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}</button><div className="hidden h-8 w-px bg-[#dfe7e1] sm:block" /><button className="flex items-center gap-2"><span className="grid h-10 w-10 place-items-center rounded-full bg-[#d9e9cf] font-bold text-[#31614e]">س</span><span className="hidden text-right sm:block"><b className="block text-sm">متجر سارة</b><small className="text-xs text-[#789086]">تاجر موثّق</small></span></button></div>
+            <div className="flex items-center gap-2 sm:gap-4"><button onClick={() => setDarkMode(value => !value)} aria-label={darkMode ? "تفعيل المظهر الفاتح" : "تفعيل المظهر الداكن"} className="rounded-xl border border-[#dde6e0] bg-white p-2.5 text-[#496359] hover:border-[#aac4b6]">{darkMode ? <Sun size={17} /> : <Moon size={17} />}</button><button onClick={printCurrentPage} className="hidden rounded-xl border border-[#dde6e0] bg-white px-3 py-2.5 text-xs font-semibold text-[#496359] hover:border-[#aac4b6] sm:inline-flex">طباعة الصفحة</button><div className="relative"><button onClick={() => { setNotificationsOpen(value => !value); if (!notificationsOpen) void loadNotifications(); }} aria-expanded={notificationsOpen} aria-label={`الإشعارات${unreadNotifications ? `، ${unreadNotifications} غير مقروء` : ""}`} className="relative rounded-xl border border-[#dde6e0] bg-white p-2.5 text-[#496359] hover:border-[#aac4b6]"><Bell size={19} />{unreadNotifications > 0 && <span className="absolute -right-2 -top-2 min-w-5 rounded-full border-2 border-[#f7f8f6] bg-[#e7a45f] px-1 text-center text-[10px] font-bold text-[#173d33]">{unreadNotifications > 99 ? "99+" : unreadNotifications}</span>}</button>{notificationsOpen && <div role="dialog" aria-label="إشعارات التاجر" className="absolute left-0 top-12 z-50 w-[min(360px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-[#dce6df] bg-white text-right shadow-xl"><div className="flex items-center justify-between border-b border-[#edf1ed] px-4 py-3"><div><h3 className="text-sm font-bold text-[#20352d]">الإشعارات</h3><p className="mt-0.5 text-[11px] text-[#82948a]">{unreadNotifications ? `${unreadNotifications} إشعارات غير مقروءة` : "كل الإشعارات مقروءة"}</p></div><button onClick={() => void loadNotifications()} disabled={notificationsLoading} className="rounded-lg px-2 py-1 text-xs font-semibold text-[#4d8a70] hover:bg-[#f1faf3] disabled:opacity-50">{notificationsLoading ? "جارٍ…" : "تحديث"}</button></div><div className="max-h-80 overflow-y-auto">{notifications.slice(0, 8).map(notification => <button key={notification.id} onClick={() => void markNotificationRead(notification)} className={`block w-full border-b border-[#f0f3f0] px-4 py-3 text-right transition hover:bg-[#f7fbf7] ${notification.readAt ? "bg-white" : "bg-[#f4faf5]"}`}><div className="flex items-start gap-2"><span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${notification.readAt ? "bg-[#d7e3da]" : "bg-[#e7a45f]"}`} /><span className="min-w-0 flex-1"><b className="block truncate text-xs text-[#35594c]">{notification.subject || "تنبيه جديد"}</b><span className="mt-1 block text-xs leading-5 text-[#63786d]">{notification.body}</span><time className="mt-1 block text-[10px] text-[#9aaa9f]">{new Date(notification.createdAt).toLocaleString("ar-SA")}</time></span></div></button>)}{notifications.length === 0 && <p className="px-4 py-8 text-center text-xs text-[#82948a]">لا توجد إشعارات حاليًا.</p>}</div></div>}</div><div className="hidden h-8 w-px bg-[#dfe7e1] sm:block" /><button className="flex items-center gap-2"><span className="grid h-10 w-10 place-items-center rounded-full bg-[#d9e9cf] font-bold text-[#31614e]">س</span><span className="hidden text-right sm:block"><b className="block text-sm">متجر سارة</b><small className="text-xs text-[#789086]">تاجر موثّق</small></span></button></div>
           </header>
 
           <div className="mx-auto max-w-[1500px] space-y-7 px-4 py-7 sm:px-7 lg:px-10">{walletNotice && <div role="status" className="flex items-center justify-between gap-3 rounded-xl border border-[#b9d9c2] bg-[#eaf7ed] px-4 py-3 text-sm text-[#2f7657]"><div className="flex items-center gap-2"><span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#3e8e68]" />{walletNotice}</div><button onClick={() => setWalletNotice("")} className="text-xs font-semibold text-[#477d61] hover:underline">إخفاء</button></div>}
