@@ -152,7 +152,7 @@ async function syncStorefrontOrders(merchantId: string) {
         const quantity = Number(item.qty);
         if (!assignment || !Number.isSafeInteger(quantity) || quantity < 1) return [];
         const unitPrice = Number(assignment.price ?? item.price ?? 0);
-        return [{ assignment, quantity, unitPrice, size: typeof item.size === "string" ? item.size : "", color: typeof item.color === "string" ? item.color : "" }];
+        return [{ assignment, quantity, unitPrice, size: typeof item.size === "string" ? item.size : "", color: typeof item.color === "string" ? item.color : "", design: typeof item.design === "string" ? item.design : "" }];
       });
       if (!items.length) continue;
       const amount = row.amount && typeof row.amount === "object" ? row.amount as Record<string, unknown> : {};
@@ -162,7 +162,7 @@ async function syncStorefrontOrders(merchantId: string) {
       await db.transaction(async tx => {
         const [created] = await tx.insert(merchantOrders).values({ sourceOrderId: Number(row.source_order_id), merchantId, customerName: "عميل المتجر", city: row.city ?? "", status: "new", subtotal, shippingFee, commission, paymentStatus: "pending", createdAt: new Date(row.created_at), updatedAt: new Date() }).onConflictDoNothing({ target: merchantOrders.sourceOrderId }).returning({ id: merchantOrders.id });
         if (!created) return;
-        await tx.insert(merchantOrderItems).values(items.map(item => ({ orderId: created.id, merchantProductId: item.assignment.id, productTitle: item.assignment.title, size: item.size, color: item.color, quantity: item.quantity, unitPrice: Math.round(item.unitPrice) })));
+        await tx.insert(merchantOrderItems).values(items.map(item => ({ orderId: created.id, merchantProductId: item.assignment.id, productTitle: item.assignment.title, size: item.size, color: item.color, design: item.design, quantity: item.quantity, unitPrice: Math.round(item.unitPrice) })));
       });
     }
   } catch (error) {

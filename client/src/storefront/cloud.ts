@@ -64,6 +64,8 @@ const product = z.object({
 const line = z.object({
   id: z.number().int().min(0).max(2147483647),
   size: z.string().max(16),
+  color: z.string().max(80).optional(),
+  design: z.string().max(120).optional(),
   qty: z.number().int().min(1).max(10),
 });
 const basket = z.object({

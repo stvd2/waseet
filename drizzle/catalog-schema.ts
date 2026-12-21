@@ -90,6 +90,7 @@ export const inventoryVariants = pgTable("inventory_variants", {
   sku: varchar("sku", { length: 80 }).notNull(),
   size: varchar("size", { length: 80 }).notNull().default(""),
   color: varchar("color", { length: 80 }).notNull().default(""),
+  design: varchar("design", { length: 120 }).notNull().default(""),
   warehouse: varchar("warehouse", { length: 120 }).notNull().default("الرئيسي"),
   onHand: integer("on_hand").notNull().default(0),
   reserved: integer("reserved").notNull().default(0),
@@ -122,6 +123,7 @@ export const merchantOrderItems = pgTable("merchant_order_items", {
   sku: varchar("sku", { length: 80 }).notNull().default(""),
   size: varchar("size", { length: 80 }).notNull().default(""),
   color: varchar("color", { length: 80 }).notNull().default(""),
+  design: varchar("design", { length: 120 }).notNull().default(""),
   quantity: integer("quantity").notNull(),
   unitPrice: integer("unit_price").notNull(),
 });
