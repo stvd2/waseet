@@ -1,6 +1,6 @@
 import { FormEvent, useEffect, useState } from "react";
 import { request, Sale, Sales, send } from "./Operations";
-import { Store, Plus, LogOut, RefreshCw, Eye, EyeOff, Package, ShoppingBag, ReceiptText, Search, Pencil, ImagePlus, ArrowUpLeft, X, Tag, ChevronLeft } from "lucide-react";
+import { Store, Plus, LogOut, RefreshCw, Eye, EyeOff, Package, ShoppingBag, ReceiptText, Search, Pencil, ImagePlus, ArrowUpLeft, Copy, Tag, ChevronLeft } from "lucide-react";
 import "./merchant.css";
 import { cloud } from "../storefront/cloud";
 type Listing = {
@@ -77,19 +77,62 @@ export default function Merchant() {
   const [search, query] = useState("");
   const [filter, select] = useState("all");
   const [photo, preview] = useState("");
-  const [upload, filePreview] = useState<File>();
-  const [blob, setBlob] = useState("");
+  const [uploading, setUploading] = useState(false);
+  const [imageStatus, setImageStatus] = useState("");
+  const [imageError, setImageError] = useState("");
   const [success, saved] = useState(false);
-  useEffect(() => {
-    if (!upload) { setBlob(""); return; }
-    const url = URL.createObjectURL(upload);
-    setBlob(url);
-    return () => URL.revokeObjectURL(url);
-  }, [upload]);
+  const hosted = /^\/api\/photos\/[a-f0-9-]{36}$/.test(photo);
+  const photoUrl = hosted ? window.location.origin + photo : photo;
+
+  function changePhoto(value: string) {
+    setImageStatus("");
+    setImageError("");
+    const prefix = window.location.origin + "/api/photos/";
+    preview(value.startsWith(prefix) ? value.slice(window.location.origin.length) : value);
+  }
+
+  async function uploadImage(file: File) {
+    if (pending) return;
+    setImageStatus("");
+    setImageError("");
+    if (!file.size || file.size > 2097152 || !["image/jpeg","image/png","image/webp","image/avif"].includes(file.type)) {
+      setImageError("اختر صورة JPG أو PNG أو WebP أو AVIF حتى ٢ ميغابايت.");
+      return;
+    }
+    setUploading(true);
+    wait(true);
+    report("");
+    try {
+      const { url } = await request<{url: string}>("merchant/images", {
+        method: "POST", headers: { "Content-Type": file.type }, body: file,
+      });
+      if (!/^\/api\/photos\/[a-f0-9-]{36}$/.test(url))
+        throw Error("تعذّر إنشاء رابط الصورة على الموقع.");
+      preview(url);
+      setImageStatus("تم رفع الصورة. رابطها جاهز للنسخ.");
+    } catch (error) {
+      setImageError((error as Error).message || "تعذّر رفع الصورة. حاول مجددًا.");
+    } finally {
+      setUploading(false);
+      wait(false);
+    }
+  }
+
+  async function copyPhoto() {
+    const field = document.getElementById("mn-photo-url") as HTMLInputElement;
+    field.focus();
+    field.select();
+    try {
+      await navigator.clipboard.writeText(photoUrl);
+      setImageStatus("تم نسخ رابط الصورة.");
+    } catch {
+      setImageStatus("حدّدنا الرابط لك. اختر نسخ من القائمة أو اضغط Ctrl + C.");
+    }
+  }
   function start(p?: Listing) {
     edit(p);
-    preview(p?.image || "");
-    filePreview(undefined);
+    changePhoto(p?.image || "");
+
     choose(1);
     report("");
     window.scrollTo(0, 0);
@@ -117,7 +160,7 @@ export default function Merchant() {
   async function open(i: number) {
     choose(i);
     edit(undefined);
-    filePreview(undefined);
+
     report("");
     if (i === 3)
       await run(async () => {
@@ -139,24 +182,13 @@ export default function Merchant() {
   }
   function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (pending) return;
     const f = new FormData(e.currentTarget);
     void run(async () => {
       if (f.get("before") && Number(f.get("before")) <= Number(f.get("price")))
         throw Error("السعر قبل الخصم يجب أن يكون أعلى من سعر البيع.");
       if (String(f.get("title")).trim().length < 2) throw Error("أدخل اسمًا واضحًا للسلعة.");
-      const file = f.get("file") as File;
-      let image = String(f.get("image") || "").trim();
-      if (file?.size) {
-        if (file.size > 2097152)
-          throw Error("استخدم صورة بحجم ٢ ميغابايت أو أقل");
-        image = (
-          await request<{ url: string }>("merchant/images", {
-            method: "POST",
-            headers: { "Content-Type": file.type },
-            body: file,
-          })
-        ).url;
-      }
+      const image = photo.trim();
       if (!image) throw Error("اختر صورة أو أدخل رابطها");
       await request(
         "merchant/product",
@@ -171,7 +203,7 @@ export default function Merchant() {
       );
       choose(0);
       edit(undefined);
-      filePreview(undefined);
+
       query(""); select("all"); saved(true);
       report(draft ? "تم حفظ تعديلات السلعة" : "نُشرت السلعة في المتجر");
       window.scrollTo(0,0);
@@ -186,7 +218,7 @@ export default function Merchant() {
       set(null);
       choose(0);
       edit(undefined);
-      show([]); query(""); select("all"); filePreview(undefined); toggle(false);
+      show([]); query(""); select("all");  toggle(false);
     });
   }
   const goods = data?.products ?? [];
@@ -266,14 +298,35 @@ export default function Merchant() {
           </div>
           <div className="mn-fields">
             <label className="mn-upload">
-              {blob||linked?<img alt="معاينة صورة السلعة" referrerPolicy="no-referrer" src={blob||linked}/>:<ImagePlus/>}
-              {upload?upload.name:"اختر صورة للسلعة"}<small>JPG · PNG · WebP · AVIF حتى ٢ ميغابايت</small>
-              <input name="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={e=>filePreview(e.target.files?.[0])}/>
+              {linked ? <img alt="معاينة صورة السلعة" referrerPolicy="no-referrer" src={linked}/> : <ImagePlus/>}
+              {uploading ? "جارٍ رفع الصورة…" : linked ? "اختر صورة أخرى" : "اختر صورة للسلعة"}
+              <small>JPG · PNG · WebP · AVIF حتى ٢ ميغابايت</small>
+              <small>تُرفع الصورة فور اختيارها، ويمكن لأي شخص لديه الرابط عرضها حتى قبل نشر السلعة.</small>
+              <input type="file" aria-label="رفع صورة السلعة" disabled={pending}
+                accept="image/jpeg,image/png,image/webp,image/avif"
+                onChange={e=>{
+                  const file = e.currentTarget.files?.[0];
+                  e.currentTarget.value = "";
+                  if (file) void uploadImage(file);
+                }}/>
             </label>
-            {upload && <button type="button" className="mn-link" onClick={e=>{const field=e.currentTarget.form?.elements.namedItem("file") as HTMLInputElement;field.value="";filePreview(undefined)}}><X/> إلغاء رفع الصورة</button>}
-            <label>أو رابط الصورة<input dir="ltr" name="image" value={photo} placeholder="https://" disabled={!!upload} onChange={e=>preview(e.target.value)}/></label>
+            <div>
+              <label>{hosted ? "رابط الصورة على نَسْج" : "أو رابط الصورة"}
+                <input id="mn-photo-url" dir="ltr" name="image" value={photoUrl}
+                  placeholder="https://" disabled={pending} readOnly={hosted}
+                  onFocus={e=>{ if(hosted) e.currentTarget.select(); }}
+                  onChange={e=>changePhoto(e.target.value)}/>
+              </label>
+              {hosted && !uploading && <div className="flex flex-wrap items-center gap-x-4">
+                <button type="button" className="mn-link" disabled={pending} onClick={copyPhoto}><Copy/>نسخ الرابط</button>
+                <a className="mn-link" href={photoUrl} target="_blank" rel="noopener noreferrer">فتح الصورة<ArrowUpLeft/></a>
+                <button type="button" disabled={pending} onClick={()=>changePhoto("")}>استخدام رابط آخر</button>
+              </div>}
+              {imageStatus && <p role="status">{imageStatus}</p>}
+              {imageError && <p role="alert" className="mn-error">{imageError}</p>}
+            </div>
           </div>
-          <div className="mn-actions">{notice}<button className="mn-primary" disabled={pending}>{pending?"جارٍ الحفظ…":draft?"حفظ التعديلات":"نشر السلعة"}</button>
+          <div className="mn-actions">{notice}<button className="mn-primary" disabled={pending}>{uploading?"جارٍ رفع الصورة…":pending?"جارٍ الحفظ…":draft?"حفظ التعديلات":"نشر السلعة"}</button>
             <button type="button" disabled={pending} onClick={()=>void open(0)}>إلغاء</button></div>
         </form>
       </section>}

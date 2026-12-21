@@ -655,7 +655,8 @@ async function saveImage(req:Request,res:Response){
   const supabaseUrl = process.env.SUPABASE_URL;
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const bucket = process.env.SUPABASE_STORAGE_BUCKET || "product-images";
-  if (!supabaseUrl || !serviceKey) {
+  // Merchant images must have a stable, same-origin /api/photos URL.
+  if (res.locals.merchant || !supabaseUrl || !serviceKey) {
     if(bytes.length>2*1024*1024)return res.status(400).json({error:"استخدم صورة بحجم ٢ ميغابايت أو أقل"});
     try{
       const [p]=await getCatalogDb().execute(sql`insert into nasj_ops.photos(mime,content) values(${contentType},decode(${bytes.toString("base64")},'base64')) returning id`);
