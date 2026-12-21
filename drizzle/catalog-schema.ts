@@ -99,6 +99,7 @@ export const inventoryVariants = pgTable("inventory_variants", {
 
 export const merchantOrders = pgTable("merchant_orders", {
   id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+  sourceOrderId: bigint("source_order_id", { mode: "number" }),
   merchantId: text("merchant_id").notNull().references(() => merchantProfiles.id, { onDelete: "cascade" }),
   customerName: varchar("customer_name", { length: 160 }).notNull(),
   customerPhone: varchar("customer_phone", { length: 40 }).notNull().default(""),
