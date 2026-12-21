@@ -12,6 +12,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/merchant",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/merchant-dashboard",
+      "destination": "/index.html"
+    },
+    {
       "source": "/404",
       "destination": "/index.html"
     }

@@ -185,6 +185,17 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return undefined;
+          if (/[\\/]react(?:-dom)?[\\/]/.test(id) || id.includes("scheduler")) return "react-vendor";
+          if (id.includes("recharts") || id.includes("d3-")) return "charts-vendor";
+          if (id.includes("lucide-react") || id.includes("@radix-ui")) return "ui-vendor";
+          return "vendor";
+        },
+      },
+    },
   },
   server: {
     host: true,

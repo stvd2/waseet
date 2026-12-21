@@ -6,6 +6,7 @@ import { registerOAuthRoutes } from "./oauth";
 import { publicPlatformScript } from "./publicConfig";
 import { appRouter } from "../routers";
 import catalogApi from "../catalogApi";
+import merchantApi from "../merchantApi";
 import { createContext } from "./context";
 import { serveStatic, setupVite } from "./vite";
 
@@ -15,6 +16,7 @@ async function startServer() {
   // Images are uploaded on their own authenticated binary endpoint.
   app.use(express.json({ limit: "2mb" }));
   app.use(express.urlencoded({ limit: "2mb", extended: true }));
+  app.use(merchantApi);
   app.use(catalogApi);
   app.get("/api/health", (_req, res) => res.json({ status: "ok" }));
   app.get("/api/platform/config.js", (_req, res) => {

@@ -9,6 +9,7 @@ import { loginErrorMessage } from "./const";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import Home from "./pages/Home";
 import Admin from "./pages/Admin";
+import MerchantDashboard from "./pages/MerchantDashboard";
 
 // NOTE: About pages
 // - When the app has many pages, lazy-load them instead of importing each one above:
@@ -23,6 +24,8 @@ function Router() {
       <Route path={"/"} component={Home} />
       <Route path={"/sample-request"} component={Home} />
       <Route path={"/admin"} component={Admin} />
+      <Route path={"/merchant"} component={MerchantDashboard} />
+      <Route path={"/merchant-dashboard"} component={MerchantDashboard} />
       <Route path={"/404"} component={NotFound} />
       {/* Final fallback route */}
       <Route component={NotFound} />
