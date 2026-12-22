@@ -32,7 +32,9 @@ it("browses without creating anonymous users and reuses one session across concu
   expect(a.user.id).toBe(b.user.id);
   expect(request).toHaveBeenCalledTimes(2);
   expect(request.mock.calls[1][0]).toMatch(/auth\/v1\/signup$/);
-  request.mockResolvedValueOnce(new Response(null, { status: 204 }));
+  request.mockResolvedValueOnce(reply([
+    { owner_id: "guest-1", cart: [], fav: [45] },
+  ], 201));
   await cloud.save({ cart: [], fav: [45], owner_id: "guest-2" });
   const [, options] = request.mock.calls[2];
   expect(options.headers.Authorization).toBe("Bearer test-access");
@@ -41,6 +43,16 @@ it("browses without creating anonymous users and reuses one session across concu
     cart: [],
     fav: [45],
   });
+  expect(options.headers.Prefer).toBe(
+    "resolution=merge-duplicates,return=representation"
+  );
+});
+it("rejects a basket write when Supabase returns no matching saved row", async () => {
+  store.set(key, JSON.stringify(valid));
+  request.mockResolvedValueOnce(reply([]));
+  await expect(cloud.save({ cart: [], fav: [45] })).rejects.toThrow(
+    "BASKET_NOT_SAVED"
+  );
 });
 it("refreshes without creating a replacement guest on failure", async () => {
   const old = JSON.stringify({ ...valid, expires_at: 0 });
