@@ -33,7 +33,7 @@ export async function nasjRequest(
   });
   if (!response.ok) {
     const reason = await response.json().catch(() => null);
-    const known = ["PRICE_CHANGED", "INVALID_ATTACHMENT", "SAMPLE_LIMIT"];
+    const known = ["PRICE_CHANGED", "INVALID_ATTACHMENT", "SAMPLE_LIMIT", "OUT_OF_STOCK", "INVALID_VARIANT", "INVALID_ITEM", "INVALID_CART", "AUTH_REQUIRED"];
     throw new NasjError(
       response.status,
       known.includes(reason?.message) ? reason.message : "NASJ_UNAVAILABLE"

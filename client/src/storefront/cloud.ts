@@ -59,11 +59,15 @@ const product = z.object({
   price: z.number().int().positive(),
   was: z.number().int().positive(),
   cat: z.number().int().min(0).max(11),
-  sizes: z.array(z.string().regex(/^[A-Za-z0-9–-]{0,12}$/)),
+  sizes: z.array(z.string().trim().min(1).max(80).regex(/^[\p{L}\p{N}–\-\s]{0,80}$/u)).max(40),
+  colors: z.array(z.string().trim().min(1).max(80)).max(40).optional(),
+  designs: z.array(z.string().trim().min(1).max(120)).max(40).optional(),
 });
 const line = z.object({
   id: z.number().int().min(0).max(2147483647),
-  size: z.string().max(16),
+  size: z.string().max(80),
+  color: z.string().max(80).optional(),
+  design: z.string().max(120).optional(),
   qty: z.number().int().min(1).max(10),
 });
 const basket = z.object({
