@@ -304,18 +304,23 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   const pendingOrder = "nasj.pendingOrder.v2";
   let writes = Promise.resolve(), revision = 0, placing = false;
   const serializeBasket = () => JSON.stringify({ cart: db.cart, fav: db.fav });
-  function syncBasket() {
+  function syncBasket(notifyFailure = true) {
     save();
-    if (!cloud) return;
+    if (!cloud) return Promise.resolve(true);
     revision++;
     const snapshot = serializeBasket();
     try { localStorage.setItem(pendingBasket, snapshot); } catch {}
-    writes = writes.then(async () => {
+    writes = writes.catch(() => false).then(async () => {
       await cloud.save(JSON.parse(snapshot));
-      if (localStorage.getItem(pendingBasket) === snapshot) localStorage.removeItem(pendingBasket);
+      try {
+        if (localStorage.getItem(pendingBasket) === snapshot) localStorage.removeItem(pendingBasket);
+      } catch {}
+      return true;
     }).catch(() => {
-      if (!signal.aborted) toast("تعذرت المزامنة. احتفظنا بتعديلاتك على الجهاز وسنعيد المحاولة.");
+      if (!signal.aborted && notifyFailure) toast("تعذرت المزامنة. احتفظنا بتعديلاتك على الجهاز وسنعيد المحاولة.");
+      return false;
     });
+    return writes;
   }
   async function restoreGuest() {
     const startRevision = revision;
@@ -359,7 +364,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         retry = { signature, id: crypto.randomUUID() };
         localStorage.setItem(pendingOrder, JSON.stringify(retry));
       }
-      await writes;
+      if (cloud && (await writes) === false) throw new Error("NASJ_UNAVAILABLE");
       const receipt = await cloud.checkout(retry.id, items, city, method, protect, total,...(applied?[applied]:[]));
       if (signal.aborted) return;
       db.orders = [receipt, ...db.orders.filter(o => o.id !== receipt.id)];
@@ -1518,7 +1523,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       case "like": {
         const liked = db.fav.includes(id);
         db.fav = liked ? db.fav.filter(v => v !== id) : [id, ...db.fav];
-        syncBasket();
+        const persistence = syncBasket(false);
         header();
         root.querySelectorAll('[data-do="like:' + id + '"]').forEach(b => {
           b.classList.toggle("liked", !liked);
@@ -1529,7 +1534,12 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         });
         if (view === "fav" && detailId === null)
           $("#main").innerHTML = resultsView();
-        toast(liked ? "تمت الإزالة من المفضلة" : "تم الحفظ في المفضلة");
+        persistence.then(saved => {
+          if (signal.aborted) return;
+          if (!cloud) toast("تم الحفظ على هذا الجهاز فقط");
+          else if (saved) toast(liked ? "تمت الإزالة من المفضلة" : "تم الحفظ في المفضلة");
+          else toast("تعذر حفظ المفضلة في حساب الضيف. بقيت محليًا وسنعيد المحاولة.");
+        });
         break;
       }
       case "thumb":

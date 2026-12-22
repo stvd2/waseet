@@ -121,6 +121,26 @@ describe("NASJ storefront", () => {
     expect(read().cart[0].qty).toBe(2);
     expect(read().cart[1]).toMatchObject({ design: "مطرّز", qty: 1 });
   });
+  it("reports a guest favorite saved only after the cloud confirms the write", async () => {
+    const cloud = { restore: async () => null, save: vi.fn().mockResolvedValue(undefined) };
+    const { act, find, read } = setup(cloud);
+    act("like:45");
+    expect(read().fav).toEqual([45]);
+    expect(find("#msg").textContent).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cloud.save).toHaveBeenCalledWith({ cart: [], fav: [45] });
+    expect(find("#msg").textContent).toBe("تم الحفظ في المفضلة");
+  });
+  it("keeps a failed favorite write pending and does not claim it was saved", async () => {
+    const cloud = { restore: async () => null, save: vi.fn().mockRejectedValue(new Error("BASKET_NOT_SAVED")) };
+    const { act, find, read, storage } = setup(cloud);
+    act("like:45");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(read().fav).toEqual([45]);
+    expect(storage.get("nasj.pendingBasket.v2")).toBe(JSON.stringify({ cart: [], fav: [45] }));
+    expect(find("#msg").textContent).toContain("تعذر حفظ المفضلة في حساب الضيف");
+    expect(find("#msg").textContent).not.toBe("تم الحفظ في المفضلة");
+  });
   it("sends size, color and design to the checkout RPC and shows stock errors", async () => {
     const calls = [];
     const cloud = {

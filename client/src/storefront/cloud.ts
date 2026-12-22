@@ -142,13 +142,30 @@ export const cloud = {
   },
   async save(state: z.infer<typeof basket>) {
     const { access_token, user } = await guest();
-    await nasjRequest(
+    const expected = basket.parse(state);
+    const rows = await nasjRequest(
       "/rest/v1/nasj_baskets?on_conflict=owner_id",
       access_token,
-      { owner_id: user.id, ...basket.parse(state) },
+      { owner_id: user.id, ...expected },
       "POST",
-      "resolution=merge-duplicates,return=minimal"
+      "resolution=merge-duplicates,return=representation"
     );
+    const saved = z
+      .array(
+        z.object({
+          owner_id: z.string(),
+          cart: basket.shape.cart,
+          fav: basket.shape.fav,
+        })
+      )
+      .parse(rows);
+    if (
+      saved.length !== 1 ||
+      saved[0].owner_id !== user.id ||
+      JSON.stringify(saved[0].cart) !== JSON.stringify(expected.cart) ||
+      JSON.stringify(saved[0].fav) !== JSON.stringify(expected.fav)
+    )
+      throw new Error("BASKET_NOT_SAVED");
   },
   async checkout(
     request: string,
