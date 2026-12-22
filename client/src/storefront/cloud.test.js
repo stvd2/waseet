@@ -95,3 +95,13 @@ it("passes size, color and design variants to the checkout RPC", async () => {
   expect(body.p_items).toEqual([{ id: 45, size: "2–3", color: "أسود", design: "كلاسيكي", qty: 1 }]);
   expect(request.mock.calls[0][0]).toContain("nasj_demo_checkout");
 });
+
+it("accepts Arabic sizes and product color/design options in the catalog", async () => {
+  request.mockResolvedValueOnce(reply([
+    { id: 55, title: "عبايات", brand: "نَسْج", seller: "نَسْج", price: 120, was: 180, cat: 1, sizes: ["M", "مقاس موحد"], colors: ["أسود"], designs: ["سادة"] },
+  ]));
+  const rows = await cloud.catalog();
+  expect(rows[0].sizes).toEqual(["M", "مقاس موحد"]);
+  expect(rows[0].colors).toEqual(["أسود"]);
+  expect(rows[0].designs).toEqual(["سادة"]);
+});

@@ -251,6 +251,7 @@ function publicProduct(row: typeof storeProducts.$inferSelect) {
     stars: row.rating, rating: row.rating, count: row.reviewCount, reviews: row.reviewCount,
     used: row.condition === "مستعمل", condition: row.condition, origin: row.origin,
     sizes: row.sizes, imageUrls: row.imageUrls, image: row.imageUrls[0] ?? "",
+    colors: row.colors ?? [], designs: row.designs ?? [],
     visible: row.visible, sortOrder: row.sortOrder,
   };
 }

@@ -254,6 +254,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         origin: esc(item.origin || (id >= 45 ? "نَسْج" : "")), off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
         count: Number(item.reviewCount ?? item.reviews ?? item.count ?? 0), used: item.condition === "مستعمل" || item.used === true,
         imageUrls: Array.isArray(item.imageUrls) ? item.imageUrls : item.image ? [item.image] : [], visible: true,
+        sizes: cleanOptions(item.sizes, 80), colors: cleanOptions(item.colors, 80), designs: cleanOptions(item.designs, 120),
       };
       records[id] = row;
       counts[id] = Math.max(1, row.imageUrls.length);
@@ -326,7 +327,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       if (startRevision === revision) {
         if (localStorage.getItem(pendingBasket)) syncBasket();
         else if (previous?.basket) {
-          db.cart = previous.basket.cart.filter(i => available(R(i.id)));
+          db.cart = previous.basket.cart.filter(i => available(R(i.id))).map(sanitizeCartLine);
           db.fav = previous.basket.fav.filter(id => available(R(id)));
         } else if (db.cart.length || db.fav.length) syncBasket();
       }
@@ -343,8 +344,10 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     try {
       await restoration;
       if (signal.aborted || !db.cart.length) return;
+      const issue = cartIssue();
+      if (issue) { toast(issue); header(); cart(); return; }
       const city = form.get("city"), method = form.get("method"), protect = !!form.get("protect");
-      const items = db.cart.map(({id, qty, size}) => ({ id, qty, size }));
+      const items = db.cart.map(({id, qty, size, color, design}) => ({ id, qty, size: size || "", ...(color ? { color } : {}), ...(design ? { design } : {}) }));
       const applied=coupon?.code;
       const total = totals(items, protect,coupon).total;
       const signature = JSON.stringify([items, city, method, protect, total,applied]);
@@ -367,8 +370,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       orderDetails(receipt.id);
     } catch (error) {
       if (!signal.aborted) toast(error?.message === "PRICE_CHANGED"
-        ? "تغيّر السعر. حدّث الصفحة وراجع الإجمالي قبل التأكيد."
-        : "تعذر تأكيد الطلب التجريبي. سلتك محفوظة، أعد المحاولة.");
+        ? "تغيّر السعر أو كود الخصم. حدّث الصفحة وراجع الإجمالي قبل التأكيد."
+        : checkoutErrorMessage(error?.message));
     } finally {
       placing = false;
       if (control) { control.disabled = false; control.textContent = "تأكيد الطلب التجريبي"; }
@@ -388,6 +391,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     onlyNew = false,
     view = "home",
     selected = "",
+    selectedColor = "",
+    selectedDesign = "",
     qty = 1;
   const count = () => db.cart.reduce((a, i) => a + i.qty, 0);
   const bundle = [
@@ -687,7 +692,9 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   }
 
   const sizes = p =>
-    p.cat === 11
+    Array.isArray(p?.sizes) && p.sizes.length
+      ? p.sizes
+      : p.cat === 11
       ? ["2–3", "4–5", "6–7", "8–9"]
       : p.id === 52
         ? ["26", "27", "28", "29", "30"]
@@ -698,6 +705,32 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
           : [7, 10].includes(p.cat)
           ? ["XS", "S", "M", "L", "XL", "2XL", "3XL"]
             : [];
+  const colors = p => (Array.isArray(p?.colors) ? p.colors : []);
+  const designs = p => (Array.isArray(p?.designs) ? p.designs : []);
+  const picker = (kind, label, list, current) =>
+    list.length
+      ? "<div><b>" + label + '</b><div class="row wrapline" style="margin-top:7px">' + list.map(v => btn(kind + ":" + v, esc(v), "size option-" + kind + (v === current ? " active" : ""))).join("") + "</div></div>"
+      : "";
+  const markPicked = (selector, el) =>
+    root.querySelectorAll(selector).forEach(b => b.classList.toggle("active", b === el));
+  function sanitizeCartLine(line) {
+    const p = R(line.id);
+    if (!p) return line;
+    const out = { ...line, size: sizes(p).includes(line.size) ? line.size : "" };
+    if (line.color) out.color = colors(p).includes(line.color) ? line.color : "";
+    if (line.design) out.design = designs(p).includes(line.design) ? line.design : "";
+    return out;
+  }
+  function cartIssue() {
+    for (const line of db.cart) {
+      const p = R(line.id), title = p?.title || "أحد المنتجات";
+      if (!p) return "أحد المنتجات لم يعد متاحًا. احذفه من السلة ثم أعد المحاولة.";
+      if (sizes(p).length && !sizes(p).includes(line.size)) return "اختر مقاس " + title + " قبل التأكيد.";
+      if (colors(p).length && !colors(p).includes(line.color)) return "اختر لون " + title + " قبل التأكيد.";
+      if (designs(p).length && !designs(p).includes(line.design)) return "اختر تصميم " + title + " قبل التأكيد.";
+    }
+    return "";
+  }
   function stepper(key, n) {
     return (
       '<div class="num">' +
@@ -714,8 +747,14 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   function details(id, quick = false) {
     const p = R(id);
     selected = "";
+    selectedColor = "";
+    selectedDesign = "";
     qty = 1;
     const opts = sizes(p);
+    const colorOpts = colors(p), designOpts = designs(p);
+    if (opts.length === 1) selected = opts[0];
+    if (colorOpts.length === 1) selectedColor = colorOpts[0];
+    if (designOpts.length === 1) selectedDesign = designOpts[0];
     db.history = [p.id, ...lastSeen().filter(i => i !== p.id)].slice(0, 12);
     save();
     const photos = Array.from({ length: counts[id] }, (_, i) =>
@@ -736,7 +775,9 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       "</div></div>";
     const info = `<div class="stack productInfo"><div class="pair">${btn("brand:" + id, p.brand, "link")}${stars(p)}</div><h2>${p.title}</h2><div class="amount">${price(p.price)}${oldPrice(p)}${p.off ? '<span class="tag">وفر ' + p.off + "٪</span>" : ""}</div>
  <p class="muted">الحالة • ${p.used ? "مستعمل بحالة جيدة، آثار استخدام خفيفة على الإطار" : "جديد"}<br>يباع بواسطة ${btn("seller:" + id, p.seller, "link")}${p.origin ? "<br>الشحن من المصنع مباشرة إلى بابك" : ""}</p>
- ${opts.length ? "<div><b>اختر المقاس" + (p.cat === 11 ? " بالعمر (سنوات)" : "") + '</b><div class="row wrapline" style="margin-top:7px" dir="ltr">' + opts.map(s => btn("size:" + s, s, "size")).join("") + "</div></div>" : ""}
+ ${opts.length ? "<div><b>اختر المقاس" + (p.cat === 11 ? " بالعمر (سنوات)" : "") + '</b><div class="row wrapline" style="margin-top:7px" dir="ltr">' + opts.map(s => btn("size:" + s, s, "size option-size")).join("") + "</div></div>" : ""}
+ ${picker("color", "اختر اللون", colorOpts, selectedColor)}
+ ${picker("design", "اختر التصميم", designOpts, selectedDesign)}
  <div class="prodMeta"><div><span>القسم</span><b>${cats[p.cat]}</b></div><div><span>رقم المنتج</span><b>NS-${1000 + p.id}</b></div>${p.origin ? "<div><span>بلد المنشأ</span><b>" + p.origin + "</b></div>" : '<div><span>التوفير</span><b class="green">' + money(p.before - p.price) + " ر.س</b></div>"}</div></div>`;
     const actions = `<div class="stack buyPanel">
  <div><div class="row">${ico("truck")}<strong>التوصيل إلى ${esc(db.city)}</strong></div><p>خلال يومين إلى 5 أيام عمل بعد الشحن</p><small>أجرة الشحن 25 ر.س لكل بائع</small></div>
@@ -794,19 +835,30 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     if (!available(R(id))) return toast("هذا المنتج غير متاح حاليًا");
     details(id, false);
   }
-  function add(id, size, n = 1) {
+  function add(id, size, n = 1, color = "", design = "") {
     let p = R(id);
     if (sizes(p).length && !sizes(p).includes(size)) {
       toast("اختر المقاس أولا");
       return false;
     }
-    const prev = db.cart.find(i => i.id === p.id && i.size === size);
+    if (colors(p).length && !colors(p).includes(color)) {
+      toast("اختر اللون أولا");
+      return false;
+    }
+    if (designs(p).length && !designs(p).includes(design)) {
+      toast("اختر التصميم أولا");
+      return false;
+    }
+    size = size || "";
+    color = color || "";
+    design = design || "";
+    const prev = db.cart.find(i => i.id === p.id && i.size === size && (i.color || "") === color && (i.design || "") === design);
     if ((prev?.qty || 0) + n > 10) {
       toast("الحد الأقصى 10 قطع من الخيار نفسه");
       return false;
     }
     if (prev) prev.qty += n;
-    else db.cart.push({ id: p.id, size, qty: n });
+    else db.cart.push({ id: p.id, size, ...(color ? { color } : {}), ...(design ? { design } : {}), qty: n });
     syncBasket();
     header();
     return true;
@@ -845,7 +897,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     let lines = db.cart
       .map((it, i) => {
         const p = R(it.id);
-        return `<div class="lineitem"><div class="pic">${img(p.id)}</div><div><strong>${p.brand} • ${p.title}</strong><div class="muted">${p.seller}${it.size ? " • المقاس " + esc(it.size) : ""}</div><div class="pair">${price(p.price * it.qty)}${btn("remove:" + i, ico("trash"), "muted", "إزالة المنتج")}</div>${stepper(i, it.qty)}</div></div>`;
+        const options = [it.size ? "المقاس " + esc(it.size) : "", it.color ? "اللون " + esc(it.color) : "", it.design ? "التصميم " + esc(it.design) : ""].filter(Boolean).map(s => " • " + s).join("");
+        return `<div class="lineitem"><div class="pic">${img(p.id)}</div><div><strong>${p.brand} • ${p.title}</strong><div class="muted">${p.seller}${options}</div><div class="pair">${price(p.price * it.qty)}${btn("remove:" + i, ico("trash"), "muted", "إزالة المنتج")}</div>${stepper(i, it.qty)}</div></div>`;
       })
       .join("");
     dialog(
@@ -981,6 +1034,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
           '<div class="muted">الكمية ' +
           i.qty +
           (i.size ? " • المقاس " + esc(i.size) : "") +
+          (i.color ? " • اللون " + esc(i.color) : "") +
+          (i.design ? " • التصميم " + esc(i.design) : "") +
           "</div></div>" +
           price((i.price ?? R(i.id)?.price ?? 0) * i.qty) +
           "</div>"
@@ -1484,17 +1539,23 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         break;
       case "size":
         selected = k;
-        root
-          .querySelectorAll(".size")
-          .forEach(b => b.classList.toggle("active", b === el));
+        markPicked(".option-size", el);
+        break;
+      case "color":
+        selectedColor = k;
+        markPicked(".option-color", el);
+        break;
+      case "design":
+        selectedDesign = k;
+        markPicked(".option-design", el);
         break;
       case "quick":
-        if (sizes(R(id)).length) return product(id);
-        if (add(id, "")) toast("تمت الإضافة إلى السلة");
+        if (sizes(R(id)).length > 1 || colors(R(id)).length > 1 || designs(R(id)).length > 1) return product(id);
+        if (add(id, sizes(R(id))[0] || "", 1, colors(R(id))[0] || "", designs(R(id))[0] || "")) toast("تمت الإضافة إلى السلة");
         break;
       case "add":
       case "buy":
-        if (add(id, selected, qty)) {
+        if (add(id, selected, qty, selectedColor, selectedDesign)) {
           if (a === "buy") checkout();
           else cart();
         }
@@ -1855,4 +1916,32 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     clearTimeout(timer);
     if (pop.open) pop.close();
   };
+}
+
+/** Trim, drop blanks/duplicates and enforce checkout length limits. */
+export function cleanOptions(values, max) {
+  if (!Array.isArray(values)) return [];
+  const seen = new Set(), out = [];
+  for (const raw of values) {
+    if (typeof raw !== "string") continue;
+    const value = raw.trim();
+    if (!value || value.length > max || seen.has(value)) continue;
+    seen.add(value);
+    out.push(value);
+  }
+  return out;
+}
+
+/** Map checkout RPC error codes to buyer-facing Arabic messages. */
+export function checkoutErrorMessage(code) {
+  switch (code) {
+    case "PRICE_CHANGED": return "تغيّر السعر أو كود الخصم. حدّث الصفحة وراجع الإجمالي قبل التأكيد.";
+    case "OUT_OF_STOCK": return "نفدت الكمية المطلوبة من أحد الخيارات. قلّل الكمية أو اختر مقاسًا أو لونًا آخر.";
+    case "INVALID_VARIANT": return "أحد الخيارات المختارة (المقاس/اللون/التصميم) غير متوفر حاليًا. اختر خيارًا آخر.";
+    case "INVALID_ITEM": return "بيانات أحد المنتجات أو خياراته غير صحيحة. حدّث السلة وأعد المحاولة.";
+    case "INVALID_CART": return "السلة أو مدينة التوصيل أو طريقة الدفع غير صحيحة. راجعها ثم أعد المحاولة.";
+    case "AUTH_REQUIRED": return "انتهت جلسة الضيف. حدّث الصفحة ثم أعد المحاولة.";
+    case "NO_GUEST": return "تعذر الاتصال بالمتجر. تحقق من الاتصال ثم أعد المحاولة.";
+    default: return "تعذر تأكيد الطلب التجريبي. سلتك محفوظة، أعد المحاولة.";
+  }
 }
