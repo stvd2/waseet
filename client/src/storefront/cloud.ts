@@ -1,5 +1,6 @@
 import { nasjRequest, submitSample } from "@shared/nasj";
 import { z } from "zod";
+import { captchaToken } from "./captcha";
 
 const sessionKey = "nasj.guest.v1";
 type Session = {
@@ -13,6 +14,15 @@ function stored(): Session | null {
   const raw = localStorage.getItem(sessionKey);
   return raw ? JSON.parse(raw) : null;
 }
+async function signupBody() {
+  // Only new guests solve the CAPTCHA; refreshing an existing session never does.
+  const token = await captchaToken().catch(() => {
+    throw Error("NO_GUEST");
+  });
+  return token
+    ? { data: {}, gotrue_meta_security: { captcha_token: token } }
+    : { data: {} };
+}
 async function login(): Promise<Session> {
   const last = stored();
   if (last && last.expires_at > Date.now() / 1000 + 90) return last;
@@ -21,7 +31,7 @@ async function login(): Promise<Session> {
     ? await nasjRequest("/auth/v1/token?grant_type=refresh_token", undefined, {
         refresh_token: last.refresh_token,
       })
-    : await nasjRequest("/auth/v1/signup", undefined, { data: {} });
+    : await nasjRequest("/auth/v1/signup", undefined, await signupBody());
   if (
     !data?.access_token ||
     !data?.refresh_token ||
