@@ -23,9 +23,9 @@ export const storeProducts = pgTable("store_products", {
   reviewCount: integer("review_count").notNull().default(0),
   origin: varchar("origin", { length: 80 }).notNull().default(""),
   condition: varchar("condition", { length: 40 }).notNull().default("جديد"),
+  sizes: jsonb("sizes").$type<string[]>().notNull().default([]),
   colors: jsonb("colors").$type<string[]>().notNull().default([]),
   designs: jsonb("designs").$type<string[]>().notNull().default([]),
-  sizes: jsonb("sizes").$type<string[]>().notNull().default([]),
   visible: boolean("visible").notNull().default(true),
   sortOrder: integer("sort_order").notNull().default(0),
   legacyPath: text("legacy_path").notNull().default(""),
@@ -80,6 +80,7 @@ export const merchantProducts = pgTable("merchant_products", {
   merchantId: text("merchant_id").notNull().references(() => merchantProfiles.id, { onDelete: "cascade" }),
   productId: integer("product_id").notNull().references(() => storeProducts.id, { onDelete: "restrict" }),
   enabled: boolean("enabled").notNull().default(true),
+  price: numeric("price", { precision: 10, scale: 2, mode: "number" }),
   commissionBps: integer("commission_bps").notNull().default(1000),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -91,6 +92,7 @@ export const inventoryVariants = pgTable("inventory_variants", {
   sku: varchar("sku", { length: 80 }).notNull(),
   size: varchar("size", { length: 80 }).notNull().default(""),
   color: varchar("color", { length: 80 }).notNull().default(""),
+  design: varchar("design", { length: 120 }).notNull().default(""),
   warehouse: varchar("warehouse", { length: 120 }).notNull().default("الرئيسي"),
   onHand: integer("on_hand").notNull().default(0),
   reserved: integer("reserved").notNull().default(0),
@@ -100,6 +102,7 @@ export const inventoryVariants = pgTable("inventory_variants", {
 
 export const merchantOrders = pgTable("merchant_orders", {
   id: bigint("id", { mode: "number" }).generatedAlwaysAsIdentity().primaryKey(),
+  sourceOrderId: bigint("source_order_id", { mode: "number" }),
   merchantId: text("merchant_id").notNull().references(() => merchantProfiles.id, { onDelete: "cascade" }),
   customerName: varchar("customer_name", { length: 160 }).notNull(),
   customerPhone: varchar("customer_phone", { length: 40 }).notNull().default(""),
@@ -122,6 +125,7 @@ export const merchantOrderItems = pgTable("merchant_order_items", {
   sku: varchar("sku", { length: 80 }).notNull().default(""),
   size: varchar("size", { length: 80 }).notNull().default(""),
   color: varchar("color", { length: 80 }).notNull().default(""),
+  design: varchar("design", { length: 120 }).notNull().default(""),
   quantity: integer("quantity").notNull(),
   unitPrice: integer("unit_price").notNull(),
 });

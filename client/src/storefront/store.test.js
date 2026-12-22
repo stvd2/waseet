@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { products } from "../lib/catalog";
-import { mountStore } from "./store.js";
+import { checkoutErrorMessage, cleanOptions, mountStore } from "./store.js";
 import { restoreStore } from "./storage.js";
 
 const stateKey = "waseet.store.v1";
@@ -16,7 +16,7 @@ afterEach(() => {
 
 // Exercise the actual event delegation and rendering with a minimal host,
 // without making any requests to payment, account or shipping services.
-function setup(cloud = null) {
+function setup(cloud = null, storeData = null) {
   vi.useFakeTimers();
   const storage = new Map();
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 100, createdAt: new Date().toISOString() }) });
@@ -77,7 +77,7 @@ function setup(cloud = null) {
     }
   );
   const start = () => {
-    cleanup = mountStore(host, products, null, cloud);
+    cleanup = mountStore(host, products, storeData, cloud);
   };
   start();
   const act = action =>
@@ -94,6 +94,72 @@ function setup(cloud = null) {
 }
 
 describe("NASJ storefront", () => {
+  const variantData = {
+    categories: [{ id: 10, name: "عبايات", visible: true, sortOrder: 0 }],
+    products: [{ id: 45, cat: 10, categoryId: 10, title: "عباية", price: 120, compareAtPrice: null, imageUrls: ["/catalog/p45.avif"], seller: "نَسْج", sizes: ["XS", "M"], colors: ["أسود", "كحلي"], designs: ["سادة", "مطرّز"] }],
+  };
+  it("requires size, color and design before adding a variant to the cart", () => {
+    const { act, read } = setup(null, variantData);
+    act("product:45");
+    act("add:45");
+    expect(read().cart).toHaveLength(0);
+    act("size:M");
+    act("add:45");
+    expect(read().cart).toHaveLength(0);
+    act("color:أسود");
+    act("add:45");
+    expect(read().cart).toHaveLength(0);
+    act("design:سادة");
+    act("add:45");
+    expect(read().cart[0]).toMatchObject({ id: 45, size: "M", color: "أسود", design: "سادة", qty: 1 });
+    act("design:مطرّز");
+    act("add:45");
+    expect(read().cart).toHaveLength(2);
+    act("color:أسود");
+    act("design:سادة");
+    act("add:45");
+    expect(read().cart[0].qty).toBe(2);
+    expect(read().cart[1]).toMatchObject({ design: "مطرّز", qty: 1 });
+  });
+  it("sends size, color and design to the checkout RPC and shows stock errors", async () => {
+    const calls = [];
+    const cloud = {
+      restore: async () => null,
+      save: async () => {},
+      catalog: async () => [],
+      update: async () => ({}),
+      checkout: async (...args) => {
+        calls.push(args);
+        if (calls.length === 1) throw new Error("OUT_OF_STOCK");
+        return { id: "10000010", city: args[2], method: args[3], items: [], amount: { goods: 120, ship: 25, fee: 0, total: 145 }, step: 0, issue: null, when: "22/12/2026", cloud: true };
+      },
+    };
+    const { act, submit, read } = setup(cloud, variantData);
+    act("product:45");
+    act("size:M");
+    act("color:أسود");
+    act("design:سادة");
+    act("add:45");
+    act("checkout");
+    submit("pay", { city: "جدة", method: "مدى" });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(calls[0][1]).toEqual([{ id: 45, size: "M", color: "أسود", design: "سادة", qty: 1 }]);
+    expect(read().cart).toHaveLength(1);
+    submit("pay", { city: "جدة", method: "مدى" });
+    await vi.advanceTimersByTimeAsync(20);
+    expect(calls).toHaveLength(2);
+    expect(calls[1][0]).toBe(calls[0][0]);
+    expect(read().cart).toHaveLength(0);
+  });
+  it("maps every checkout error code to a specific Arabic message", () => {
+    expect(checkoutErrorMessage("OUT_OF_STOCK")).toContain("نفدت الكمية");
+    expect(checkoutErrorMessage("INVALID_VARIANT")).toContain("غير متوفر");
+    expect(checkoutErrorMessage("INVALID_ITEM")).toContain("حدّث السلة");
+    expect(checkoutErrorMessage("INVALID_CART")).toContain("طريقة الدفع");
+    expect(checkoutErrorMessage("AUTH_REQUIRED")).toContain("حدّث الصفحة");
+    expect(checkoutErrorMessage("NASJ_UNAVAILABLE")).toBe("تعذر تأكيد الطلب التجريبي. سلتك محفوظة، أعد المحاولة.");
+    expect(cleanOptions([" S ", "S", "", "مقاس موحد", 5], 80)).toEqual(["S", "مقاس موحد"]);
+  });
   it("keeps the enlarged logo, the quiet home layout, and all product images", () => {
     const { act, find } = setup();
     const header = find("#top").innerHTML;

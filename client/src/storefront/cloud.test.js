@@ -77,3 +77,31 @@ it("does not trust a stale order total", async () => {
     cloud.checkout("test", [], "جدة", "مدى", false, 1)
   ).rejects.toThrow("PRICE_CHANGED");
 });
+
+it("passes size, color and design variants to the checkout RPC", async () => {
+  store.set(key, JSON.stringify(valid));
+  request.mockResolvedValueOnce(reply({
+    id: 10000009,
+    city: "جدة",
+    method: "مدى",
+    items: [{ id: 45, size: "2–3", color: "أسود", design: "كلاسيكي", qty: 1, price: 120 }],
+    amount: { goods: 120, ship: 25, fee: 0, total: 145 },
+    step: 0,
+    issue: null,
+    created_at: new Date().toISOString(),
+  }));
+  await cloud.checkout("variant-test", [{ id: 45, size: "2–3", color: "أسود", design: "كلاسيكي", qty: 1 }], "جدة", "مدى", false, 145);
+  const body = JSON.parse(request.mock.calls[0][1].body);
+  expect(body.p_items).toEqual([{ id: 45, size: "2–3", color: "أسود", design: "كلاسيكي", qty: 1 }]);
+  expect(request.mock.calls[0][0]).toContain("nasj_demo_checkout");
+});
+
+it("accepts Arabic sizes and product color/design options in the catalog", async () => {
+  request.mockResolvedValueOnce(reply([
+    { id: 55, title: "عبايات", brand: "نَسْج", seller: "نَسْج", price: 120, was: 180, cat: 1, sizes: ["M", "مقاس موحد"], colors: ["أسود"], designs: ["سادة"] },
+  ]));
+  const rows = await cloud.catalog();
+  expect(rows[0].sizes).toEqual(["M", "مقاس موحد"]);
+  expect(rows[0].colors).toEqual(["أسود"]);
+  expect(rows[0].designs).toEqual(["سادة"]);
+});

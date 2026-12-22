@@ -115,6 +115,54 @@ async function ensureWallet(db: Tx, merchantId: string) {
   return wallet;
 }
 
+async function syncStorefrontOrders(parent: Tx, merchantId: string) {
+  try {
+    await parent.transaction(async db => {
+    const assignments = await db.select({ id: merchantProducts.id, productId: merchantProducts.productId, price: merchantProducts.price, commissionBps: merchantProducts.commissionBps, title: storeProducts.title })
+      .from(merchantProducts).innerJoin(storeProducts, eq(merchantProducts.productId, storeProducts.id))
+      .where(eq(merchantProducts.merchantId, merchantId));
+    if (!assignments.length) return;
+    const byProduct = new Map(assignments.map(assignment => [assignment.productId, assignment]));
+    const rows = await db.execute(sql`
+      select o.id as source_order_id, o.city, o.items, o.amount, o.created_at
+      from public.nasj_orders o
+      where o.items is not null
+        and exists (
+          select 1 from jsonb_array_elements(o.items) line
+          where (line->>'id')::integer in (${sql.join(assignments.map(assignment => sql`${assignment.productId}`), sql`, `)})
+        )
+        and not exists (select 1 from public.merchant_orders mo where mo.source_order_id = o.id)
+      order by o.created_at asc, o.id asc
+      limit 100
+    `) as Array<{ source_order_id: number; city: string; items: unknown; amount: unknown; created_at: Date }>;
+    for (const row of rows) {
+      const rawItems = Array.isArray(row.items) ? row.items : [];
+      const items = rawItems.flatMap(value => {
+        if (!value || typeof value !== "object") return [];
+        const item = value as Record<string, unknown>;
+        const assignment = byProduct.get(Number(item.id));
+        const quantity = Number(item.qty);
+        if (!assignment || !Number.isSafeInteger(quantity) || quantity < 1) return [];
+        const unitPrice = Number(item.price ?? assignment.price ?? 0);
+        return [{ assignment, quantity, unitPrice, size: typeof item.size === "string" ? item.size : "", color: typeof item.color === "string" ? item.color : "", design: typeof item.design === "string" ? item.design : "" }];
+      });
+      if (!items.length) continue;
+      const amount = row.amount && typeof row.amount === "object" ? row.amount as Record<string, unknown> : {};
+      const subtotal = items.reduce((sum, item) => sum + Math.round(item.unitPrice * item.quantity), 0);
+      const shippingFee = Number.isFinite(Number(amount.ship)) ? Math.max(0, Math.round(Number(amount.ship) / Math.max(1, new Set(items.map(item => item.assignment.id)).size))) : 0;
+      const commission = items.reduce((sum, item) => sum + Math.round(item.unitPrice * item.quantity * item.assignment.commissionBps / 10000), 0);
+      await db.transaction(async tx => {
+        const [created] = await tx.insert(merchantOrders).values({ sourceOrderId: Number(row.source_order_id), merchantId, customerName: "عميل المتجر", city: row.city ?? "", status: "new", subtotal, shippingFee, commission, paymentStatus: "pending", createdAt: new Date(row.created_at), updatedAt: new Date() }).onConflictDoNothing().returning({ id: merchantOrders.id });
+        if (!created) return;
+        await tx.insert(merchantOrderItems).values(items.map(item => ({ orderId: created.id, merchantProductId: item.assignment.id, productTitle: item.assignment.title, size: item.size, color: item.color, design: item.design, quantity: item.quantity, unitPrice: Math.round(item.unitPrice) })));
+      });
+    }
+    });
+  } catch (error) {
+    console.error("Storefront order sync failed:", error instanceof Error ? error.message : error);
+  }
+}
+
 async function creditCompletedOrder(db: Tx, merchantId: string, order: typeof merchantOrders.$inferSelect) {
   if (order.status !== "completed") return;
   const amount = Math.max(0, order.subtotal + order.shippingFee - order.commission);
@@ -147,8 +195,25 @@ router.get("/products", scoped(async (req,res,db) => {
   const rows = await db.select({ assignment: merchantProducts, product: storeProducts })
     .from(merchantProducts).innerJoin(storeProducts, eq(merchantProducts.productId, storeProducts.id))
     .where(eq(merchantProducts.merchantId, merchant.merchantId)).orderBy(asc(storeProducts.sortOrder), asc(storeProducts.id));
-  res.json(rows.map(row => ({ ...row.product, merchantProductId: row.assignment.id, enabled: row.assignment.enabled, price: Number(row.product.price) })));
+  res.json(rows.map(row => ({ ...row.product, merchantProductId: row.assignment.id, enabled: row.assignment.enabled && row.product.visible, price: Number(row.product.price) })));
 }));
+
+router.patch("/product-settings", sameOrigin, scoped(async (req,res,db) => {
+  const { merchantProductId, price, enabled } = req.body ?? {};
+  if (!Number.isSafeInteger(merchantProductId) || merchantProductId < 1 ||
+      !Number.isFinite(price) || price < 0.01 || price > 9999999 || typeof enabled !== "boolean")
+    return res.status(400).json({error:"بيانات المنتج غير صحيحة"});
+  const value = Number(price.toFixed(2));
+  const [updated] = await db.execute(sql`update public.store_products p
+      set price=${value}, visible=${enabled}, updated_at=now(),
+          compare_at_price=case when p.compare_at_price>${value} then p.compare_at_price else null end
+      from public.merchant_products mp join nasj_ops.listings l on l.product=mp.product_id
+      where mp.id=${merchantProductId} and mp.merchant_id=${req.merchant.merchantId}
+        and mp.merchant_id='merchant-'||l.merchant::text and p.id=mp.product_id
+      returning p.id`);
+  if (!updated) return res.status(404).json({error:"المنتج غير موجود"});
+  res.json({merchantProductId,price:value,enabled});
+}, "edit"));
 
 router.get("/inventory", scoped(async (req,res,db) => {
   const merchant = req.merchant!;
@@ -162,6 +227,7 @@ router.get("/inventory", scoped(async (req,res,db) => {
 
 router.get("/orders", scoped(async (req,res,db) => {
   const merchant = req.merchant!;
+  await syncStorefrontOrders(db, merchant.merchantId);
   const orders = await db.select().from(merchantOrders).where(eq(merchantOrders.merchantId, merchant.merchantId)).orderBy(desc(merchantOrders.createdAt), desc(merchantOrders.id)).limit(100);
   const ids = orders.map(order => order.id);
   const items = ids.length ? await db.select().from(merchantOrderItems).where(inArray(merchantOrderItems.orderId, ids)) : [];
@@ -330,6 +396,7 @@ router.patch("/orders/:id/shipping", sameOrigin, scoped(async (req,res,db) => {
 
 router.get("/overview", scoped(async (req,res,db) => {
   const merchant = req.merchant!;
+  await syncStorefrontOrders(db, merchant.merchantId);
   const [products, inventory, orders] = await Promise.all([
     db.select({ assignment: merchantProducts, product: storeProducts }).from(merchantProducts).innerJoin(storeProducts, eq(merchantProducts.productId, storeProducts.id)).where(eq(merchantProducts.merchantId, merchant.merchantId)),
     db.select().from(inventoryVariants).innerJoin(merchantProducts, eq(inventoryVariants.merchantProductId, merchantProducts.id)).where(eq(merchantProducts.merchantId, merchant.merchantId)),
