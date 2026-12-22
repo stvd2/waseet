@@ -5,6 +5,7 @@ import { getTableColumns, asc, desc, eq, inArray, max, sql } from "drizzle-orm";
 import { parse as parseCookie } from "cookie";
 import { sampleRequests, storeCategories, storeProducts } from "../drizzle/catalog-schema.js";
 import { getCatalogDb } from "./catalogDb.js";
+import { clearBucket, clientIp, isBlocked, rateLimit, recordFailure } from "./rateLimit.js";
 import { invokeLLM, listLLMModels } from "./_core/llm.js";
 import { catalog as legacyCatalog, photoCounts } from "../client/src/storefront/inventory.js";
 import { products as nasjProducts } from "../client/src/lib/catalog.js";
@@ -27,9 +28,6 @@ const DESIGN_OPTION_VALUES: Record<string, readonly string[]> = {
   embellishment: ["تطريز خيطي", "أبليكيه/قصاصات قماش", "خرز", "ترتر", "لؤلؤ أو أحجار", "دانتيل", "طباعة/رسوم", "شرائط أو حواف"],
   pattern: ["سادة", "زهري", "هندسي", "تجريدي", "مخطط", "منقط", "نقشة تراثية", "نقشة أخرى"],
 };
-const attempts = new Map<string, { count: number; start: number }>();
-const sampleAttempts = new Map<string, { count: number; start: number }>();
-const designAiAttempts = new Map<string, { count: number; start: number }>();
 let seedPromise: Promise<void> | null = null;
 
 function hmac(value: string, secret: string) {
@@ -145,35 +143,18 @@ function normalizePhone(value: unknown) {
   const phone = value.trim().replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit))).replace(/[\s().-]/g, "");
   return /^\+?[0-9]{8,15}$/.test(phone) ? phone : null;
 }
-function limitSampleRequests(req: Request, res: Response, next: NextFunction) {
-  const ip = req.ip || "unknown";
-  const now = Date.now();
-  const current = sampleAttempts.get(ip);
-  if (current && now - current.start < 10 * 60_000 && current.count >= 10) {
-    return res.status(429).json({ error: "وصلت طلبات كثيرة من هذا الاتصال؛ حاولي بعد قليل" });
-  }
-  if (!current || now - current.start >= 10 * 60_000) sampleAttempts.set(ip, { count: 0, start: now });
-  const updated = sampleAttempts.get(ip)!;
-  updated.count += 1;
-  if (sampleAttempts.size > 2000) {
-    for (const [key, value] of sampleAttempts) if (now - value.start >= 10 * 60_000) sampleAttempts.delete(key);
-  }
-  next();
-}
-function limitDesignAi(req: Request, res: Response, next: NextFunction) {
-  const ip = req.ip || "unknown";
-  const now = Date.now();
-  const current = designAiAttempts.get(ip);
-  if (current && now - current.start < 60 * 60_000 && current.count >= 3) {
-    return res.status(429).json({ error: "اكتمل الحد المؤقت لموجزات التصميم؛ حاولي لاحقًا" });
-  }
-  if (!current || now - current.start >= 60 * 60_000) designAiAttempts.set(ip, { count: 0, start: now });
-  designAiAttempts.get(ip)!.count += 1;
-  if (designAiAttempts.size > 2000) {
-    for (const [key, value] of designAiAttempts) if (now - value.start >= 60 * 60_000) designAiAttempts.delete(key);
-  }
-  next();
-}
+const limitSampleRequests = rateLimit({
+  name: "sample",
+  limit: 10,
+  windowSeconds: 10 * 60,
+  message: "وصلت طلبات كثيرة من هذا الاتصال؛ حاولي بعد قليل",
+});
+const limitDesignAi = rateLimit({
+  name: "design-ai",
+  limit: 3,
+  windowSeconds: 60 * 60,
+  message: "اكتمل الحد المؤقت لموجزات التصميم؛ حاولي لاحقًا",
+});
 async function consumeDailyDesignAiQuota() {
   const rows = await getCatalogDb().execute(sql`
     insert into public.sample_design_ai_usage (usage_date, request_count)
@@ -442,22 +423,21 @@ router.post("/sample-requests", sameOrigin, limitSampleRequests, async (req, res
   }
 });
 
-router.post("/admin/login", sameOrigin, (req, res) => {
-  const ip = req.ip || "unknown";
-  const now = Date.now();
-  const attempt = attempts.get(ip);
-  if (attempt && now - attempt.start < 15 * 60_000 && attempt.count >= 8) return res.status(429).json({ error: "محاولات كثيرة؛ حاولي بعد قليل" });
-  if (!attempt || now - attempt.start >= 15 * 60_000) attempts.set(ip, { count: 0, start: now });
+router.post("/admin/login", sameOrigin, async (req, res) => {
+  const bucket = `admin-login:${clientIp(req)}`;
+  try {
+    if (await isBlocked(bucket, 8, 15 * 60)) return res.status(429).json({ error: "محاولات كثيرة؛ حاولي بعد قليل" });
+  } catch {
+    return res.status(503).json({ error: "الخدمة غير متاحة مؤقتًا؛ حاولي بعد قليل" });
+  }
   const configured = process.env.ADMIN_PASSWORD;
   const password = isObject(req.body) && typeof req.body.password === "string" ? req.body.password : "";
   const valid = Boolean(configured && Buffer.byteLength(configured) >= 16 && password && secureEqual(hmac(password, "nasj-admin-password-check"), hmac(configured, "nasj-admin-password-check")));
   if (!valid) {
-    const current = attempts.get(ip) ?? { count: 0, start: now };
-    current.count += 1;
-    attempts.set(ip, current);
+    try { await recordFailure(bucket, 8, 15 * 60); } catch { /* the check above already fails closed */ }
     return res.status(401).json({ error: configured ? "كلمة المرور غير صحيحة" : "إعداد دخول المالك غير مكتمل" });
   }
-  attempts.delete(ip);
+  try { await clearBucket(bucket); } catch { /* stale bucket expires by itself */ }
   let token: string;
   try { token = sessionToken(); } catch { return res.status(503).json({ error: "إعداد الجلسة الآمنة غير مكتمل" }); }
   res.setHeader("Set-Cookie", ownerCookie(token, SESSION_SECONDS));
