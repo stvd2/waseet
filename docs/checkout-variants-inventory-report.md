@@ -122,11 +122,11 @@ node scripts/seed-inventory-variants.mjs --print-sql > seed.sql          # SQL �
 
 ## حالة الـcommit والنشر
 
-أُنشئ commit `54f0dbdde6f299aa6125d5f10ed4bea48a48089d` برسالة `fix: complete checkout variant inventory flow` ودُفع بنجاح إلى `origin/deploy/nasj-vercel`. لم يُنشأ نشر إنتاجي من Vercel لهذا الـSHA.
+أُنشئ commit `54f0dbdde6f299aa6125d5f10ed4bea48a48089d` برسالة `fix: complete checkout variant inventory flow` ودُفع إلى `origin/deploy/nasj-vercel`. ثم أُنشئ commit توثيقي `e9fae7c6bc1e775b5de0557899a7e4de27fef276` برسالة `docs: record Vercel deployment blocker` على الفرع نفسه.
 
-تعذّر إتمام النشر لأن اتصال Vercel المتاح لا يحتوي مشروع NASJ: الفريق الظاهر يملك المشروع `mcr` المرتبط بمستودع `stvd2/mcr`، والبحث عن `stvd2/waseet` أعاد صفر مشاريع. كذلك لا يوجد ربط محلي في `.vercel/` ولا Vercel CLI أو رمز مصادقة محلي. أعاد الاستعلام عن `nasj-store.vercel.app` ضمن الفريق المتاح 404. لم أُنشئ مشروعًا جديدًا ولم أنشر إلى `mcr` لتجنب النشر على وجهة خاطئة.
+**حالة Vercel عند التحقق في 22 ديسمبر 2026:** رُقّي commit `e9fae7c6bc1e775b5de0557899a7e4de27fef276` إلى بيئة `Production`، وأظهرت لوحة النشر الحالة `Ready`. أصبح النطاق `nasj-store.vercel.app` ضمن نطاقات هذا النشر، وعرضت صفحة مصدر النشر SHA الكامل أعلاه. أظهرت فحوص GitHub نجاح `2/2`. معرّف نشر Vercel هو `F2UUVKRpEpok5YjGiLmQBj79vnKT`.
 
-وبناءً على آخر فحص سابق، كانت الحزمة الحية `index-BGznnL_f.js` مبنية من commit `0bb4424`؛ لم يتغير الموقع الإنتاجي في هذا التنفيذ. يلزم ربط المستودع بمشروع Vercel الصحيح أو توفير صلاحية/وصول لذلك الفريق، ثم تشغيل نشر إنتاجي والتحقق من الـSHA والحزمة الحية.
+بذلك أصبحت إصلاحات الدفع والمخزون والواجهة من commit `54f0dbd` ضمن نشر الإنتاج عبر commit التوثيق اللاحق `e9fae7c`. ولا ينبغي اعتبار أي commit توثيقي لاحق نشرًا جديدًا إلى Production ما لم تُرقّه لوحة Vercel صراحةً.
 
 **لا واجهة لتعديل المخزون في لوحة التاجر.** الإعداد الحالي عبر السكربت أو SQL. الكميات (20 لكل متغير) قيم تجريبية، والمتجر سيخصم منها فعليًا مع كل طلب.
 
