@@ -338,7 +338,12 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
           db.fav = previous.basket.fav.filter(id => available(R(id)));
         } else if (db.cart.length || db.fav.length) syncBasket();
       }
-      if (previous) { save(); header(); }
+      if (previous) {
+        save();
+        header();
+        if (view === "fav" && detailId === null)
+          $("#main").innerHTML = resultsView();
+      }
     } catch {
       if (!signal.aborted) toast("لم نتمكن من استعادة بيانات الضيف. تحقق من الاتصال.");
     }
@@ -479,7 +484,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   function card(id, late = false) {
     const p = R(id);
     if (!available(p)) return "";
-    return `<article class="card" data-do="product:${id}"><div class="visual${id >= 45 ? " nasjpic" : id >= 40 ? " editorialpic" : ""}">${img(id, 1, late)}${heart(id)}${btn("quick:" + id, ico("plus"), "add", "أضف للسلة")}${btn("peek:" + id, "نظرة سريعة", "peek")}</div>
+    return `<article class="card"><div class="visual${id >= 45 ? " nasjpic" : id >= 40 ? " editorialpic" : ""}"><button type="button" class="card-media" data-do="product:${id}" aria-label="عرض تفاصيل المنتج رقم ${id}">${img(id, 1, late)}</button>${heart(id)}${btn("quick:" + id, ico("plus"), "add", "أضف للسلة")}${btn("peek:" + id, "نظرة سريعة", "peek")}</div>
  <div class="detail"><div class="labelrow">${p.brand}${p.origin ? " · " + p.origin : ""}${p.used ? " · مستعمل" : ""}</div><h3><button data-do="product:${id}">${p.title}</button></h3><div class="amount">${price(p.price)}${oldPrice(p)}</div></div></article>`;
   }
   const grid = (ids, home = false, late = false) =>
@@ -632,8 +637,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     );
     const brands = [...new Set(allowed.map(p => p.brand))],
       opts = [...new Set(allowed.flatMap(sizes))];
-    return `<div class="wrap browse"><div class="crumb">${btn("home", "الرئيسية")} / ${title}</div><div class="pair"><h1>${title}</h1><span class="muted">${ids.length} منتج</span></div>
- <div class="filters">
+    const emptyFavorites = view === "fav" && !db.fav.length;
+    const filters = emptyFavorites ? "" : `<div class="filters">
  ${select("category", "القسم", [[-1, "جميع الأقسام"], ...cats.map((a, i) => [i, a]).filter(([i]) => visibleCategoryIds.has(i) && (view === "nasj" ? [11, 10, 7, 2].includes(i) || i >= 12 : view === "winter" ? [10, 7].includes(i) : true))], cat)}
  ${select("label", "المتجر أو الماركة", [["", "المتجر أو الماركة"], ...brands.map(b => [b, b])], brandChoice)}
  ${select("budget", "السعر", [[Infinity, "السعر"], ...[100, 250, 500, 1000, 2000].map(b => [b, "حتى " + b + " ر.س"])], priceRange)}
@@ -641,12 +646,108 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
  <label><input id="new" type="checkbox" ${onlyNew ? "checked" : ""}>جديد فقط</label>
  <div class="grow"></div>
  ${select("sort", "ترتيب حسب", Object.entries({ relevance: "ترتيب حسب", low: "السعر من الأقل", high: "السعر من الأعلى", discount: "أعلى خصم", stars: "الأعلى تقييماً" }), sort)}
- ${btn("clear", "مسح الفلاتر", "link")}</div>
- ${ids.length ? grid(ids) : view === "fav" && !db.fav.length ? empty("heart", "مفضلتك فارغة", "اضغط على القلب بجانب أي منتج لحفظه.") : empty("search", "ما لقينا منتجات مطابقة", "جرّب تغيير القسم أو مسح الفلاتر أو البحث باسم مختصر.", "all", "عرض كل المنتجات")}</div>`;
+ ${btn("clear", "مسح الفلاتر", "link")}</div>`;
+    return `<div class="wrap browse"><div class="crumb">${btn("home", "الرئيسية")} / ${title}</div><div class="pair"><h1>${title}</h1><span class="muted">${ids.length} منتج</span></div>
+ ${filters}
+ ${ids.length ? grid(ids) : emptyFavorites ? empty("heart", "مفضلتك فارغة", "اضغط على القلب بجانب أي منتج لحفظه.") : empty("search", "ما لقينا منتجات مطابقة", "جرّب تغيير القسم أو مسح الفلاتر أو البحث باسم مختصر.", "all", "عرض كل المنتجات")}</div>`;
   }
   function render() {
     header();
     $("#main").innerHTML = view === "home" ? home() : resultsView();
+    syncPageMetadata();
+  }
+  const PUBLIC_SITE_ORIGIN = "https://nasj-store.vercel.app";
+  const metadataSelectors = {
+    description: 'meta[name="description"]',
+    ogTitle: 'meta[property="og:title"]',
+    ogDescription: 'meta[property="og:description"]',
+    ogUrl: 'meta[property="og:url"]',
+    twitterTitle: 'meta[name="twitter:title"]',
+    twitterDescription: 'meta[name="twitter:description"]',
+    canonical: 'link[rel="canonical"]',
+  };
+  const initialPageMetadata = {
+    title: document.title,
+    ...Object.fromEntries(
+      Object.entries(metadataSelectors).map(([key, selector]) => {
+        const node = document.querySelector(selector);
+        return [key, key === "canonical" ? node?.href || "" : node?.content || ""];
+      })
+    ),
+  };
+  const setPageMetadata = values => {
+    document.title = values.title;
+    Object.entries(metadataSelectors).forEach(([key, selector]) => {
+      const meta = document.querySelector(selector);
+      if (meta) meta[key === "canonical" ? "href" : "content"] = values[key];
+    });
+  };
+  const demoDisclosure = "البيانات والأسعار توضيحية؛ لا تتوفر عمليات شراء أو دفع فعلية.";
+  const pageMetadataUrl = () => {
+    const url = new URL(window.location?.pathname || "/", PUBLIC_SITE_ORIGIN);
+    const params = new URLSearchParams(window.location?.search || "");
+    storeUrlKeys.forEach(key => {
+      const value = params.get(key);
+      if (value !== null) url.searchParams.set(key, value);
+    });
+    return url.href;
+  };
+  function syncPageMetadata(product = null) {
+    if (window.location?.pathname !== "/") return;
+    const pageUrl = pageMetadataUrl();
+    if (product) {
+      const productTitle = String(product.title || "منتج").trim().slice(0, 42);
+      const seller = String(product.seller || product.brand || "").trim().slice(0, 30);
+      const title = `${productTitle} — نَسْج (نسخة تجريبية)`;
+      const summary = `تفاصيل ${productTitle}${seller ? " من " + seller : ""} في نموذج نَسْج التجريبي. `;
+      const description = summary.slice(0, 160 - demoDisclosure.length) + demoDisclosure;
+      setPageMetadata({
+        title,
+        description,
+        ogTitle: title,
+        ogDescription: description,
+        ogUrl: pageUrl,
+        twitterTitle: title,
+        twitterDescription: description,
+        canonical: pageUrl,
+      });
+      return;
+    }
+    if (detailId !== null) {
+      const currentProduct = R(detailId);
+      if (currentProduct) return syncPageMetadata(currentProduct);
+    }
+    if (view === "home") {
+      setPageMetadata({ ...initialPageMetadata, ogUrl: pageUrl, canonical: pageUrl });
+      return;
+    }
+    const viewTitles = {
+      nasj: "تشكيلة تركيا ومصر",
+      fav: "المفضلة",
+      deals: "العروض",
+      history: "شوهدت مؤخرًا",
+      winter: "تشكيلة الشتاء",
+      tech: "إلكترونيات مختارة",
+      fashion: "الأزياء والإكسسوارات",
+      search: `نتائج البحث عن ${q.trim() || "منتجات"}`,
+      all: "كل المنتجات",
+    };
+    const label = String(
+      view === "list" ? cats[cat] || "كل المنتجات" : viewTitles[view] || cats[cat] || "المنتجات"
+    ).trim();
+    const title = `${label.slice(0, 44)} — نَسْج (نسخة تجريبية)`;
+    const summary = `استكشف ${label} في نموذج نَسْج التجريبي. `;
+    const description = summary.slice(0, 160 - demoDisclosure.length) + demoDisclosure;
+    setPageMetadata({
+      title,
+      description,
+      ogTitle: title,
+      ogDescription: description,
+      ogUrl: pageUrl,
+      twitterTitle: title,
+      twitterDescription: description,
+      canonical: pageUrl,
+    });
   }
   function nav(next, id = -1, query = "") {
     if (pop.open) pop.close();
@@ -656,6 +757,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     cat = +id;
     scope = next === "search" ? cat : -1;
     view = next;
+    syncStoreUrl("push");
     render();
     window.scrollTo(0, 0);
   }
@@ -750,7 +852,55 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   }
   let detailId = null,
     previousY = 0;
-  function details(id, quick = false) {
+  const storeViews = new Set(["home", "list", "all", "fav", "deals", "fashion", "nasj", "winter", "history", "tech", "search"]);
+  const storeUrlKeys = ["view", "cat", "scope", "q", "product", "sort", "new", "brand", "max", "size"];
+  function syncStoreUrl(mode = "push") {
+    if (window.location?.pathname !== "/") return;
+    const params = new URLSearchParams(window.location.search || "");
+    storeUrlKeys.forEach(key => params.delete(key));
+    if (view !== "home") params.set("view", view);
+    if (cat !== -1) params.set("cat", String(cat));
+    if (scope !== -1) params.set("scope", String(scope));
+    if (q) params.set("q", q.slice(0, 90));
+    if (detailId !== null) params.set("product", String(detailId));
+    if (sort !== "relevance") params.set("sort", sort);
+    if (onlyNew) params.set("new", "1");
+    if (brandChoice) params.set("brand", brandChoice);
+    if (Number.isFinite(priceRange)) params.set("max", String(priceRange));
+    if (sizeChoice) params.set("size", sizeChoice);
+    const query = params.toString();
+    const path = window.location.pathname || "/";
+    const url = path + (query ? "?" + query : "") + (window.location.hash || "");
+    const current = path + (window.location.search || "") + (window.location.hash || "");
+    const method = mode === "replace" ? "replaceState" : "pushState";
+    if (url !== current && typeof window.history?.[method] === "function")
+      window.history[method]({ source: "nasj-store" }, "", url);
+  }
+  function restoreStoreUrl() {
+    if (window.location?.pathname !== "/") return false;
+    const params = new URLSearchParams(window.location.search || "");
+    const requestedView = params.get("view") || "home";
+    view = storeViews.has(requestedView) ? requestedView : "home";
+    const requestedCategory = Number(params.get("cat"));
+    cat = params.has("cat") && visibleCategoryIds.has(requestedCategory) ? requestedCategory : -1;
+    const requestedScope = Number(params.get("scope"));
+    scope = params.has("scope") && visibleCategoryIds.has(requestedScope) ? requestedScope : -1;
+    q = (params.get("q") || "").slice(0, 90);
+    const requestedSort = params.get("sort");
+    sort = ["relevance", "low", "high", "discount", "stars"].includes(requestedSort) ? requestedSort : "relevance";
+    onlyNew = params.get("new") === "1";
+    brandChoice = (params.get("brand") || "").slice(0, 100);
+    const requestedPrice = Number(params.get("max"));
+    priceRange = params.has("max") && Number.isFinite(requestedPrice) && requestedPrice >= 0 ? requestedPrice : Infinity;
+    sizeChoice = (params.get("size") || "").slice(0, 80);
+    detailId = null;
+    const productId = Number(params.get("product"));
+    if (params.has("product") && Number.isInteger(productId) && available(R(productId)))
+      details(productId, false, false);
+    else render();
+    return true;
+  }
+  function details(id, quick = false, syncHistory = true) {
     const p = R(id);
     selected = "";
     selectedColor = "";
@@ -807,6 +957,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     if (pop.open) pop.close();
     if (detailId === null) previousY = window.scrollY;
     detailId = p.id;
+    if (syncHistory) syncStoreUrl("push");
+    syncPageMetadata(p);
     const others = records
       .filter(b => available(b) && b.id !== p.id)
       .sort(
@@ -837,9 +989,9 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       "</div>";
     window.scrollTo(0, 0);
   }
-  function product(id) {
+  function product(id, syncHistory = true) {
     if (!available(R(id))) return toast("هذا المنتج غير متاح حاليًا");
-    details(id, false);
+    details(id, false, syncHistory);
   }
   function add(id, size, n = 1, color = "", design = "") {
     let p = R(id);
@@ -1116,13 +1268,13 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   function sell() {
     dialog(
       "بع على نَسْج",
-      `<form class="stack form" id="sell"><div class="notice">احفظ مسودة منتج على جهازك لمعاينة رسوم البيع. المسودة لا تظهر للآخرين.</div><label>اسم المنتج<input name="title" maxlength="70" class="field" required></label>
+      `<form class="stack form" id="sell"><div class="notice">نموذج تجريبي فقط: تحفظ المسودة على هذا الجهاز لمعاينة البيانات؛ لا يُنشأ حساب بائع ولا تُنشر المنتجات للآخرين.</div><label>اسم المنتج<input name="title" maxlength="70" class="field" required></label>
  <div class="between"><label>القسم<select name="category">${cats.map((n, i) => visibleCategoryIds.has(i) ? "<option>" + n + "</option>" : "").join("")}</select></label><label>الحالة<select name="state"><option>جديد</option><option>مستعمل</option></select></label></div>
  <label>الوصف وأي عيوب<textarea name="details" class="field" required maxlength="600"></textarea></label>
  <div class="between"><label>السعر بالريال<input type="number" min="1" max="999999" required step=".01" name="price" class="field" id="asking"></label><label>وزن الطرد بالكيلو<input type="number" name="kg" min="0.01" step=".01" required class="field"></label></div>
  <label>مدينة الاستلام<select name="city">${cityOptions()}</select></label>
- <div class="info" id="fees">عمولة البيع المقترحة 5٪ عند إتمام البيع.</div>
- ${btn("pdf", "قراءة اتفاقية البائع كاملة", "link")}<label style="display:flex" class="check"><input type="checkbox" required>أقر بملكية المنتج وصحة البيانات وأوافق على البنود.</label><button class="primary">حفظ مسودة</button>
+ <div class="info" id="fees">تقدير توضيحي فقط: عمولة افتراضية 5٪ غير معتمدة وغير ملزمة. لا توجد مبيعات أو رسوم فعلية.</div>
+ ${btn("pdf", "استعراض بنود البائع", "link")}<label style="display:flex" class="check"><input type="checkbox" required>أؤكد أن هذه مسودة تجريبية محلية فقط، ولا تنشئ اتفاقًا أو عرضًا للبيع.</label><button class="primary">حفظ مسودة</button>
  </form><div class="margin"><h3>مسوداتي (${db.drafts.length})</h3>${db.drafts.map((d, j) => '<div class="pair margin"><div><b>' + esc(d.title) + '</b><div class="muted">' + esc(d.state) + " • " + esc(d.city) + " • " + money(d.price) + " ر.س</div></div>" + btn("delete:" + j, ico("trash"), "round", "حذف المسودة") + "</div>").join("")}</div>`,
       "side"
     );
@@ -1448,12 +1600,14 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         break;
       case "returnlist":
         detailId = null;
+        syncStoreUrl("replace");
         render();
         window.scrollTo(0, previousY);
         break;
       case "clear":
         resetFilters();
         cat = -1;
+        syncStoreUrl("replace");
         render();
         break;
       case "seller":
@@ -1486,7 +1640,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         save();
         header();
         pop.close();
-        if (detailId !== null) product(detailId);
+        if (detailId !== null) product(detailId, false);
         toast("التوصيل إلى " + db.city);
         break;
       case "close":
@@ -1751,6 +1905,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     }
     if (t.id === "scope") {
       scope = +t.value;
+      syncStoreUrl("replace");
       closeSuggestions();
       return;
     }
@@ -1765,6 +1920,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     else if (t.id === "new") onlyNew = t.checked;
     else return;
     $("#main").innerHTML = resultsView();
+    syncStoreUrl("replace");
     header();
   });
   listen("submit", e => {
@@ -1917,7 +2073,10 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     true
   );
   footer();
-  render();
+  window.addEventListener("popstate", () => {
+    if (window.location?.pathname === "/") restoreStoreUrl();
+  }, { signal });
+  if (!restoreStoreUrl()) render();
   const restoration = cloud ? restoreGuest() : Promise.resolve();
   if (window.location?.pathname === "/sample-request") {
     openSample(Number(new URLSearchParams(window.location.search).get("product")));

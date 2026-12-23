@@ -386,7 +386,6 @@ strong {
   background: white;
   position: relative;
   min-width: 0;
-  cursor: pointer;
   display: flex;
   flex-direction: column;
   padding-bottom: 10px;
@@ -399,7 +398,25 @@ strong {
   background: #f5f6f8;
   aspect-ratio: 1/1.04;
 }
-.visual > img {
+.visual .card-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+.visual .card-media:focus-visible {
+  outline: 3px solid #126b4d;
+  outline-offset: -4px;
+}
+.visual > img,
+.visual .card-media > img {
   width: 90%;
   height: 85%;
   object-fit: contain;
@@ -409,7 +426,8 @@ strong {
   mix-blend-mode: multiply;
   transition: transform 0.25s;
 }
-.card:hover .visual > img {
+.card:hover .visual > img,
+.card:hover .visual .card-media > img {
   transform: scale(1.05);
 }
 .visual .tag,
@@ -1431,7 +1449,8 @@ a:focus-visible {
   aspect-ratio: 1.16;
   position: relative;
 }
-.visual > img {
+.visual > img,
+.visual .card-media > img {
   object-fit: contain;
   position: absolute;
   width: 76%;
@@ -1440,7 +1459,8 @@ a:focus-visible {
   left: 12%;
   transition: none;
 }
-.card:hover .visual > img {
+.card:hover .visual > img,
+.card:hover .visual .card-media > img {
   transform: none;
 }
 .visual .heart,
@@ -1469,11 +1489,12 @@ a:focus-visible {
   height: 20px;
   stroke-width: 1.6;
 }
-.visual button:hover {
+.visual button:not(.card-media):hover {
   background: #e4ece8;
 }
 .visual .peek {
   position: absolute;
+  z-index: 2;
   right: 13px;
   bottom: 12px;
   border-radius: 5px;
@@ -2952,3 +2973,107 @@ strong,
   color: var(--green);
 }
 .policyGuide .guideLink svg { width: 19px; }
+
+
+.store-init {
+  min-height: 100vh;
+  padding: 24px clamp(12px, 3vw, 32px);
+}
+
+.store-init__message {
+  display: flex;
+  min-height: clamp(160px, 24vh, 230px);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 13px;
+  color: var(--mut);
+  text-align: center;
+}
+
+.store-init__message p {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 800;
+}
+
+.store-init__spinner {
+  display: block;
+  width: 28px;
+  height: 28px;
+  border: 3px solid #e5e8e6;
+  border-top-color: var(--green);
+  border-radius: 50%;
+  animation: store-init-spin 800ms linear infinite;
+}
+
+.store-init__cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(8px, 1.6vw, 16px);
+  max-width: 1180px;
+  margin: 0 auto;
+}
+
+.store-init__card {
+  min-width: 0;
+  padding: 9px;
+  border: 1px solid var(--bd);
+  border-radius: var(--radius);
+  background: #fff;
+}
+
+.store-init__placeholder {
+  background: linear-gradient(100deg, #f1f1f2 25%, #fafafa 50%, #f1f1f2 75%);
+  background-size: 200% 100%;
+  animation: store-init-shimmer 1.4s ease-in-out infinite;
+}
+
+.store-init__image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 8px;
+}
+
+.store-init__line {
+  display: block;
+  width: 88%;
+  height: 12px;
+  margin-top: 12px;
+  border-radius: 999px;
+}
+
+.store-init__line--short {
+  width: 54%;
+  height: 10px;
+  margin-top: 8px;
+}
+
+@keyframes store-init-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes store-init-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (max-width: 700px) {
+  .store-init__cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .store-init__spinner,
+  .store-init__placeholder {
+    animation: none;
+  }
+}

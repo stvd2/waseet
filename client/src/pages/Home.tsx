@@ -23,9 +23,35 @@ export default function Home() {
     root.replaceChildren(sheet, shell.content.cloneNode(true));
     let active = true;
     let unmount: (() => void) | undefined;
-    const loading = document.createElement("p");
+    const loading = document.createElement("section");
+    loading.className = "store-init";
     loading.setAttribute("role", "status");
-    loading.textContent = "جارٍ تحميل متجر نَسْج…";
+    loading.setAttribute("aria-live", "polite");
+    loading.setAttribute("aria-label", "جارٍ تحميل متجر نَسْج");
+    const message = document.createElement("div");
+    message.className = "store-init__message";
+    const spinner = document.createElement("span");
+    spinner.className = "store-init__spinner";
+    spinner.setAttribute("aria-hidden", "true");
+    const label = document.createElement("p");
+    label.textContent = "جارٍ تحميل متجر نَسْج…";
+    message.append(spinner, label);
+    const skeleton = document.createElement("div");
+    skeleton.className = "store-init__cards";
+    skeleton.setAttribute("aria-hidden", "true");
+    for (let index = 0; index < 4; index += 1) {
+      const card = document.createElement("div");
+      card.className = "store-init__card";
+      const image = document.createElement("span");
+      image.className = "store-init__image store-init__placeholder";
+      const title = document.createElement("span");
+      title.className = "store-init__line store-init__placeholder";
+      const price = document.createElement("span");
+      price.className = "store-init__line store-init__line--short store-init__placeholder";
+      card.append(image, title, price);
+      skeleton.append(card);
+    }
+    loading.append(message, skeleton);
     root.append(loading);
     const start = (data: StoreData | null) => {
       if (!active || unmount) return;
