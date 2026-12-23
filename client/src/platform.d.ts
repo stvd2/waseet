@@ -1,8 +1,7 @@
+import type { PublicPlatformConfig } from "../../shared/publicConfig";
 export {};
 declare global {
   interface Window {
-    __MANUS_CONFIG__?: {
-      projectId: string; oauthPortalUrl: string; apiUrl: string; apiBrowserKey: string;
-    };
+    __MANUS_CONFIG__?: PublicPlatformConfig;
   }
 }

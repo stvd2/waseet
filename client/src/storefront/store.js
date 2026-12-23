@@ -16,6 +16,8 @@ const ALLOWED_SAMPLE_DESIGN_TYPES = new Map([
 
 /** Create one store session. Unmounting must also detach browser event handlers. */
 export function mountStore(root, collection, storeData = null, cloud = null) {
+  const synthetic = storeData?.synthetic === true || window.__MANUS_CONFIG__?.environment === "preview";
+  if (synthetic) cloud = null;
   const controller = new AbortController();
   const { signal } = controller;
   const listen = (type, callback, capture = false) =>
@@ -253,7 +255,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         path: item.path || item.image || "", keys: item.searchKeywords || item.keys || "", seller: esc(item.seller || item.brand || "نَسْج"),
         origin: esc(item.origin || ""),
         merchantSizes: item.merchantListing && Array.isArray(item.sizes) ? item.sizes.filter(v => typeof v === "string" && /^[^<>"'&:\x00-\x1f]{1,16}$/.test(v)) : null,
-        off: Number(item.off || 0), stars: Number(item.rating || item.stars || 4.8),
+        off: Number(item.off || 0), stars: Number(item.rating ?? item.stars ?? 4.8),
         count: Number(item.reviewCount ?? item.reviews ?? item.count ?? 0), used: item.condition === "مستعمل" || item.used === true,
         imageUrls: Array.isArray(item.imageUrls) ? item.imageUrls : item.image ? [item.image] : [], visible: true,
         sizes: cleanOptions(item.sizes, 80), colors: cleanOptions(item.colors, 80), designs: cleanOptions(item.designs, 120),
@@ -270,6 +272,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
   const oldPrice = p => (p.off ? "<del>" + money(p.before) + " ر.س</del>" : "");
   const R = id => records[+id];
   const photo = (id, k = 1) =>
+    (synthetic ? (R(id)?.imageUrls?.[0] || "/brand/nasj.png") : null) ||
     R(id)?.imageUrls?.[k === "thumbnail" ? 0 : Math.max(0, Number(k) - 1)] ||
     (k === 1 || k === "thumbnail" || Number(id) >= 40
       ? localPics[id]
@@ -280,7 +283,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
         ".webp");
   const img = (id, k = 1, late = false) =>
     `<img ${late ? 'loading="lazy"' : ""} data-product="${id}" src="${esc(photo(id, k))}" alt="${esc(R(id).title)}" decoding="async">`;
-  const stateKey = "waseet.store.v1";
+  const stateKey = synthetic ? "waseet.synthetic.store.v1" : "waseet.store.v1";
   let db = {
     fav: [],
     cart: [],
@@ -656,7 +659,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     $("#main").innerHTML = view === "home" ? home() : resultsView();
     syncPageMetadata();
   }
-  const PUBLIC_SITE_ORIGIN = "https://nasj-store.vercel.app";
+  const PUBLIC_SITE_ORIGIN = synthetic ? (window.location?.origin || "https://preview-fixture.invalid") : "https://nasj-store.vercel.app";
   const metadataSelectors = {
     description: 'meta[name="description"]',
     ogTitle: 'meta[property="og:title"]',
@@ -1504,6 +1507,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       : (en ? "Prepared on this device. You can edit the brief." : "تم إعداد الموجز على جهازك. يمكنك تعديله قبل الإرسال.");
   }
   async function saveSample(data) {
+    if (synthetic) return toast(language === "en" ? "Offline preview: sample submission is disabled. Do not enter personal details." : "معاينة بلا اتصال: إرسال العيّنات معطّل. لا تدخل بيانات شخصية.");
     const s = data.get("sampleSize");
     const allowedSizes = [...sizes(R(garment)), language === "en" ? "Custom size / I will send measurements" : "مقاس مخصص / سأرسل القياسات"];
     if (!garments.some(g => g.id === garment) || !allowedSizes.includes(s)) return;

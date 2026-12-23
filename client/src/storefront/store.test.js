@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { products } from "../lib/catalog";
 import { checkoutErrorMessage, cleanOptions, mountStore } from "./store.js";
 import { restoreStore } from "./storage.js";
+import { stagingStorefront } from "@shared/stagingFixtures";
 
 const stateKey = "waseet.store.v1";
 let cleanup;
@@ -165,6 +166,37 @@ function setup(cloud = null, storeData = null, initialUrl = "/") {
 }
 
 describe("NASJ storefront", () => {
+  it("synthetic mode preserves zero ratings rather than inventing customer reviews", () => {
+    const { act, find } = setup(null, stagingStorefront);
+    act("product:47");
+    expect(find("#main").innerHTML).toMatch(/class="rating">[\s\S]*?<\/svg>0 <small>\(0\)/);
+  });
+  it("synthetic mode does not restore or overwrite generic local customer state", () => {
+    const { act, storage, start } = setup(null, stagingStorefront);
+    const old = JSON.stringify({ name: "previous-test-only", fav: [45] });
+    storage.set(stateKey, old);
+    cleanup();
+    start();
+    act("like:46");
+    expect(storage.get(stateKey)).toBe(old);
+    const synthetic = JSON.parse(storage.get("waseet.synthetic.store.v1"));
+    expect(synthetic.name).toBe("");
+    expect(synthetic.fav).toEqual([46]);
+  });
+  it("synthetic mode ignores an accidentally supplied cloud adapter", () => {
+    const adapter = { restore: vi.fn().mockResolvedValue(null), catalog: vi.fn() };
+    setup(adapter, stagingStorefront);
+    expect(adapter.restore.mock.calls.length).toBe(0);
+    expect(adapter.catalog.mock.calls.length).toBe(0);
+  });
+  it("synthetic sample submission never sends contact data or uploads", async () => {
+    const { act, submit, fetchMock } = setup(null, stagingStorefront);
+    act("sample");
+    act("garment:45");
+    act("sampleNext");
+    await submit("sampleForm", { sampleSize: "S", designDescription: "Synthetic test design only", customerName: "Synthetic test", customerPhone: "not-a-real-phone", customerCity: "Test city" });
+    expect(fetchMock.mock.calls.length).toBe(0);
+  });
   const variantData = {
     categories: [{ id: 10, name: "عبايات", visible: true, sortOrder: 0 }],
     products: [{ id: 45, cat: 10, categoryId: 10, title: "عباية", price: 120, compareAtPrice: null, imageUrls: ["/catalog/p45.avif"], seller: "نَسْج", sizes: ["XS", "M"], colors: ["أسود", "كحلي"], designs: ["سادة", "مطرّز"] }],

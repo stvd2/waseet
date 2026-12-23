@@ -1,3 +1,3 @@
-import api from "../../../server/catalogApi.js";
+import api from "../../../server/stagingGateway.js";
 
 export default api;

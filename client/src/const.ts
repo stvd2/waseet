@@ -47,6 +47,10 @@ export const loginErrorMessage = () => {
 // frame cannot reach the Preview either. So in a frame these sign-ins do not
 // start: the page returns with open_in_new_tab, which asks for a new tab.
 export const startLogin = (provider?: "manus" | "google" | "microsoft" | "github") => {
+  const config = typeof window === "undefined" ? undefined : window.__MANUS_CONFIG__;
+  if (!config || config.environment === "preview" || config.dataMode === "synthetic") {
+    throw new Error("AUTH_UNAVAILABLE");
+  }
   if (provider === "google" || provider === "microsoft" || provider === "github") {
     window.location.href =
       window.self === window.top ? `/api/oauth/start?provider=${provider}` : "/?login_error=open_in_new_tab";

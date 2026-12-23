@@ -1,11 +1,14 @@
 import { useLayoutEffect, useRef } from "react";
 import { products } from "@/lib/catalog";
 import { cloud } from "@/storefront/cloud";
+import { publicCloudConfig } from "@shared/publicConfig";
+import { stagingStorefront } from "@shared/stagingFixtures";
 import { mountStore } from "@/storefront/store.js";
 import layout from "@/storefront/layout.html?raw";
 import styles from "@/storefront/store.css?inline";
 
 type StoreData = {
+  synthetic?: boolean;
   categories: Array<{ id: number; name: string; visible: boolean; sortOrder: number }>;
   products: Array<Record<string, unknown> & { id: number; cat: number; title: string; price: number; imageUrls: string[] }>;
 };
@@ -56,7 +59,14 @@ export default function Home() {
     const start = (data: StoreData | null) => {
       if (!active || unmount) return;
       loading.remove();
-      unmount = mountStore(root, products, data, cloud);
+      // Recheck when the async catalog resolves; missing config is always offline.
+      const cloudAvailable = publicCloudConfig() !== null;
+      unmount = mountStore(
+        root,
+        cloudAvailable ? products : [],
+        cloudAvailable ? data : (data?.synthetic === true ? data : stagingStorefront),
+        cloudAvailable ? cloud : undefined
+      );
     };
     fetch("/api/storefront", { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(7000) })
       .then(async response => {

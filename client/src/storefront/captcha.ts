@@ -3,6 +3,8 @@
 // development and tests are unaffected. In production, set the key first, deploy,
 // and only then enable "Captcha protection" in Supabase Auth > Attack Protection.
 
+import { publicCloudConfig } from "@shared/publicConfig";
+
 type TurnstileApi = {
   render(
     host: HTMLElement,
@@ -23,8 +25,6 @@ declare global {
   }
 }
 
-const siteKey = (import.meta as { env?: Record<string, string | undefined> }).env
-  ?.VITE_TURNSTILE_SITE_KEY;
 const scriptUrl = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 let script: Promise<void> | undefined;
 
@@ -46,6 +46,9 @@ function loadScript() {
 
 /** Returns a single-use token, or undefined when CAPTCHA is not configured. */
 export async function captchaToken(): Promise<string | undefined> {
+  if (!publicCloudConfig()) return undefined;
+  const siteKey = (import.meta as { env?: Record<string, string | undefined> }).env
+    ?.VITE_TURNSTILE_SITE_KEY;
   if (!siteKey) return undefined;
   await loadScript();
   const turnstile = window.turnstile;

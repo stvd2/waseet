@@ -4,7 +4,11 @@ import react from "@vitejs/plugin-react";
 import fs from "node:fs";
 import path from "node:path";
 import { defineConfig, type Plugin, type ViteDevServer } from "vite";
-import { publicPlatformScript } from "./server/_core/publicConfig";
+import { assertPreviewDataMode, publicPlatformScript } from "./server/_core/publicConfig";
+
+const isVercelPreview = process.env.VERCEL_ENV === "preview";
+// A Preview build never needs database keys. Unsupported modes cannot build.
+assertPreviewDataMode();
 
 // =============================================================================
 // Manus Debug Collector - Vite Plugin
@@ -168,7 +172,35 @@ function vitePluginPublicPlatformConfig(): Plugin {
   };
 }
 
-const plugins = [vitePluginPublicPlatformConfig(), react(), tailwindcss(), jsxLocPlugin(), vitePluginManusDebugCollector()];
+function vitePluginSyntheticPreview(): Plugin {
+  const install = (server: { middlewares: ViteDevServer["middlewares"] }) => {
+    server.middlewares.use("/api", (req, res) => {
+      void import("./server/stagingGateway").then(({ default: gateway }) => gateway(req, res)).catch(() => {
+        res.statusCode = 503;
+        res.setHeader("Content-Type", "application/json");
+        res.end(JSON.stringify({ error: "STAGING_UNAVAILABLE" }));
+      });
+    });
+  };
+  return {
+    name: "synthetic-preview-isolation",
+    configureServer: install,
+    configurePreviewServer: install,
+    transformIndexHtml(html) {
+      return html
+        .replace(/(<link\b[^>]*rel="canonical"[^>]*href=")[^"]*(")/g, "$1/$2")
+        .replace(/(<meta\b[^>]*property="og:url"[^>]*content=")[^"]*(")/g, "$1/$2")
+        .replace(/<link\b[^>]*href="https?:\/\/[^>]*>/g, "")
+        .replace("</head>", `<meta name="robots" content="noindex,nofollow" /><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-src 'none'; form-action 'self'; base-uri 'self'" /></head>`);
+    },
+  };
+}
+
+const plugins = [
+  ...(isVercelPreview ? [vitePluginSyntheticPreview()] : []),
+  vitePluginPublicPlatformConfig(), react(), tailwindcss(), jsxLocPlugin(),
+  ...(!isVercelPreview ? [vitePluginManusDebugCollector()] : []),
+];
 
 export default defineConfig({
   plugins,
@@ -179,7 +211,9 @@ export default defineConfig({
       "@assets": path.resolve(import.meta.dirname, "attached_assets"),
     },
   },
-  envDir: path.resolve(import.meta.dirname),
+  envDir: isVercelPreview ? false : path.resolve(import.meta.dirname),
+  // In Preview, do not expose generic VITE_* values from the inherited environment.
+  ...(isVercelPreview ? { envPrefix: [] } : {}),
   root: path.resolve(import.meta.dirname, "client"),
   publicDir: path.resolve(import.meta.dirname, "client", "public"),
   build: {

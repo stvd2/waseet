@@ -11,6 +11,10 @@ let store, request;
 const reply = (data, status = 200) =>
   new Response(JSON.stringify(data), { status });
 beforeEach(() => {
+  vi.stubGlobal("window", { __MANUS_CONFIG__: {
+    environment: "production", dataMode: "cloud", cloudEnabled: true,
+    supabaseUrl: "https://staging-fixture.invalid", supabasePublishableKey: "fake-publishable-test-only",
+  } });
   store = new Map();
   vi.stubGlobal("localStorage", {
     getItem: k => store.get(k) ?? null,

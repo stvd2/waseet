@@ -1,4 +1,5 @@
 import { nasjRequest, submitSample } from "@shared/nasj";
+import { publicCloudConfig } from "@shared/publicConfig";
 import { z } from "zod";
 import { captchaToken } from "./captcha";
 
@@ -54,6 +55,7 @@ async function acquire(): Promise<Session> {
   return login();
 }
 export function guest(): Promise<Session> {
+  if (!publicCloudConfig()) return Promise.reject(new Error("NASJ_UNAVAILABLE"));
   if (!pending)
     pending = acquire().finally(() => {
       pending = undefined;
@@ -121,6 +123,7 @@ export const cloud = {
       );
   },
   async restore() {
+    if (!publicCloudConfig()) return null;
     if (!stored()) return null;
     const { access_token } = await guest();
     const [b, orders, replies] = await Promise.all([

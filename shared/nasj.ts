@@ -1,7 +1,5 @@
-// This publishable key identifies the project. It grants no administrative rights.
-// Database grants, RLS and auth.uid() enforce the access boundary.
-const base = "https://icbdsscajgpgqwsquvdn.supabase.co";
-const apikey = "sb_publishable_KvJ88HmCIN11taBvd3KIZg_ozLOd2wa";
+import { publicCloudConfig } from "./publicConfig";
+
 export class NasjError extends Error {
   constructor(
     public status: number,
@@ -17,13 +15,16 @@ export async function nasjRequest(
   method = body === undefined ? "GET" : "POST",
   prefer?: string
 ) {
-  const response = await fetch(base + path, {
+  const config = publicCloudConfig();
+  if (!config) throw new NasjError(503, "NASJ_UNAVAILABLE");
+  if (!path.startsWith("/") || path.startsWith("//")) throw new NasjError(503, "NASJ_CONFIG");
+  const response = await fetch(config.url + path, {
     method,
     cache: "no-store",
     redirect: "error",
     credentials: "omit",
     headers: {
-      apikey,
+      apikey: config.publishableKey,
       ...(token ? { Authorization: "Bearer " + token } : {}),
       ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(prefer ? { Prefer: prefer } : {}),
