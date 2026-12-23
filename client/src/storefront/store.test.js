@@ -16,7 +16,7 @@ afterEach(() => {
 
 // Exercise the actual event delegation and rendering with a minimal host,
 // without making any requests to payment, account or shipping services.
-function setup(cloud = null, storeData = null) {
+function setup(cloud = null, storeData = null, initialUrl = "/") {
   vi.useFakeTimers();
   const storage = new Map();
   const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ id: 100, createdAt: new Date().toISOString() }) });
@@ -27,6 +27,54 @@ function setup(cloud = null, storeData = null) {
     setItem: (key, value) => storage.set(key, value),
   });
   const handlers = {};
+  const windowEvents = {};
+  const parsedInitialUrl = new URL(initialUrl, "https://nasj.test");
+  const location = { pathname: parsedInitialUrl.pathname, search: parsedInitialUrl.search, hash: parsedInitialUrl.hash };
+  const currentUrl = () => location.pathname + location.search + location.hash;
+  const applyUrl = value => {
+    const parsed = new URL(value, "https://nasj.test");
+    location.pathname = parsed.pathname;
+    location.search = parsed.search;
+    location.hash = parsed.hash;
+  };
+  const historyEntries = [{ url: currentUrl(), state: null }];
+  let historyIndex = 0;
+  let historyState = null;
+  const history = {
+    get state() { return historyState; },
+    pushState: vi.fn((state, _title, value) => {
+      historyEntries.splice(historyIndex + 1);
+      const url = value ?? currentUrl();
+      historyEntries.push({ url, state });
+      historyIndex += 1;
+      historyState = state;
+      applyUrl(url);
+    }),
+    replaceState: vi.fn((state, _title, value) => {
+      const url = value ?? currentUrl();
+      historyEntries[historyIndex] = { url, state };
+      historyState = state;
+      applyUrl(url);
+    }),
+    back: vi.fn(() => {
+      if (historyIndex > 0) {
+        historyIndex -= 1;
+        const entry = historyEntries[historyIndex];
+        historyState = entry.state;
+        applyUrl(entry.url);
+        windowEvents.popstate?.({ state: entry.state });
+      }
+    }),
+    forward: vi.fn(() => {
+      if (historyIndex < historyEntries.length - 1) {
+        historyIndex += 1;
+        const entry = historyEntries[historyIndex];
+        historyState = entry.state;
+        applyUrl(entry.url);
+        windowEvents.popstate?.({ state: entry.state });
+      }
+    }),
+  };
   const elements = new Map();
   const element = () => ({
     classList: { toggle() {} },
@@ -56,9 +104,32 @@ function setup(cloud = null, storeData = null) {
       options.signal.addEventListener("abort", () => delete handlers[name]);
     },
   };
-  vi.stubGlobal("document", { createElement: element });
+  const defaultTitle = "نَسْج | NASJ — أزياء تركيا ومصر (نسخة تجريبية)";
+  const defaultDescription = "سوق أزياء تجريبي؛ المنتجات والأسعار توضيحية، ولا تتوفر عمليات شراء أو دفع فعلية.";
+  const metaElements = new Map([
+    ['meta[name="description"]', { content: defaultDescription }],
+    ['meta[property="og:title"]', { content: defaultTitle }],
+    ['meta[property="og:description"]', { content: defaultDescription }],
+    ['meta[property="og:url"]', { content: "https://nasj-store.vercel.app/" }],
+    ['meta[name="twitter:title"]', { content: defaultTitle }],
+    ['meta[name="twitter:description"]', { content: defaultDescription }],
+    ['link[rel="canonical"]', { href: "https://nasj-store.vercel.app/" }],
+  ]);
+  const pageDocument = {
+    title: defaultTitle,
+    createElement: element,
+    querySelector: selector => metaElements.get(selector) || null,
+  };
+  vi.stubGlobal("document", pageDocument);
   vi.stubGlobal("window", {
+    location,
+    history,
+    scrollY: 0,
     scrollTo: vi.fn(),
+    addEventListener: (name, fn, options) => {
+      windowEvents[name] = fn;
+      options?.signal?.addEventListener("abort", () => delete windowEvents[name]);
+    },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
   });
   vi.stubGlobal(
@@ -90,7 +161,7 @@ function setup(cloud = null, storeData = null) {
   const submit = (id, fields) =>
     handlers.submit({ target: { id, ...fields }, preventDefault() {} });
   const read = () => JSON.parse(storage.get(stateKey));
-  return { act, submit, find, read, start, handlers, storage, fetchMock };
+  return { act, submit, find, read, start, handlers, storage, fetchMock, history, location, document: pageDocument, metaElements };
 }
 
 describe("NASJ storefront", () => {
@@ -98,6 +169,89 @@ describe("NASJ storefront", () => {
     categories: [{ id: 10, name: "عبايات", visible: true, sortOrder: 0 }],
     products: [{ id: 45, cat: 10, categoryId: 10, title: "عباية", price: 120, compareAtPrice: null, imageUrls: ["/catalog/p45.avif"], seller: "نَسْج", sizes: ["XS", "M"], colors: ["أسود", "كحلي"], designs: ["سادة", "مطرّز"] }],
   };
+  it("exposes product media as a keyboard-focusable button and keeps card actions separate", () => {
+    const { find } = setup(null, variantData);
+    const markup = find("#main").innerHTML;
+    expect(markup).toContain('<button type="button" class="card-media" data-do="product:45"');
+    expect(markup).toContain('data-do="like:45"');
+    expect(markup).toContain('data-do="quick:45"');
+  });
+  it("updates product and category metadata and restores defaults on browser back", () => {
+    const { act, document, metaElements, history } = setup(null, variantData);
+    const defaultTitle = document.title;
+    expect(metaElements.get('link[rel="canonical"]').href).toBe("https://nasj-store.vercel.app/");
+    expect(metaElements.get('meta[property="og:url"]').content).toBe("https://nasj-store.vercel.app/");
+    act("product:45");
+    expect(document.title).toContain("عباية");
+    expect(document.title).toContain("نسخة تجريبية");
+    expect(metaElements.get('link[rel="canonical"]').href).toBe("https://nasj-store.vercel.app/?product=45");
+    expect(metaElements.get('meta[property="og:url"]').content).toBe("https://nasj-store.vercel.app/?product=45");
+    expect(metaElements.get('meta[property="og:title"]').content).toBe(document.title);
+    expect(metaElements.get('meta[name="twitter:title"]').content).toBe(document.title);
+    expect(metaElements.get('meta[name="description"]').content).toContain("لا تتوفر عمليات شراء أو دفع فعلية");
+    expect(metaElements.get('meta[property="og:description"]').content).toBe(metaElements.get('meta[name="description"]').content);
+    history.back();
+    expect(document.title).toBe(defaultTitle);
+    expect(metaElements.get('link[rel="canonical"]').href).toBe("https://nasj-store.vercel.app/");
+    expect(metaElements.get('meta[property="og:url"]').content).toBe("https://nasj-store.vercel.app/");
+    expect(metaElements.get('meta[name="twitter:title"]').content).toBe(defaultTitle);
+    act("cat:1");
+    expect(document.title).toContain("ملابس نسائية");
+    expect(metaElements.get('link[rel="canonical"]').href).toBe("https://nasj-store.vercel.app/?view=list&cat=1");
+    expect(metaElements.get('meta[property="og:url"]').content).toBe("https://nasj-store.vercel.app/?view=list&cat=1");
+    expect(metaElements.get('meta[property="og:title"]').content).toBe(document.title);
+  });
+  it("builds absolute URLs from storefront route parameters only", () => {
+    const { metaElements } = setup(null, variantData, "/?view=list&cat=10&utm_source=campaign");
+    const expectedUrl = "https://nasj-store.vercel.app/?view=list&cat=10";
+    expect(metaElements.get('link[rel="canonical"]').href).toBe(expectedUrl);
+    expect(metaElements.get('meta[property="og:url"]').content).toBe(expectedUrl);
+  });
+  it("labels seller drafts and fee estimates as demo-only and non-binding", () => {
+    const { act, find } = setup();
+    act("sell");
+    const markup = find("#pop").innerHTML;
+    expect(markup).toContain("نموذج تجريبي فقط");
+    expect(markup).toContain("على هذا الجهاز");
+    expect(markup).toContain("عمولة افتراضية 5٪");
+    expect(markup).toContain("غير معتمدة وغير ملزمة");
+    expect(markup).toContain("لا توجد مبيعات أو رسوم فعلية");
+    expect(markup).toContain("لا تنشئ اتفاقًا أو عرضًا للبيع");
+    expect(markup).not.toContain("أوافق على البنود");
+  });
+  it("restores a directly linked product without adding a history entry", () => {
+    const { find, history, location } = setup(null, variantData, "/?view=list&cat=10&product=45");
+    expect(find("#main").innerHTML).toContain('data-do="returnlist"');
+    expect(location.search).toBe("?view=list&cat=10&product=45");
+    expect(history.pushState).not.toHaveBeenCalled();
+  });
+  it("restores the favorite list and product across browser back and forward", () => {
+    const { act, find, history, location } = setup(null, variantData);
+    act("fav");
+    expect(location.search).toContain("view=fav");
+    act("product:45");
+    expect(location.search).toContain("product=45");
+    history.back();
+    expect(location.search).toContain("view=fav");
+    expect(location.search).not.toContain("product=");
+    expect(find("#main").innerHTML).toContain("مفضلتك فارغة");
+    history.forward();
+    expect(location.search).toContain("product=45");
+    expect(find("#main").innerHTML).toContain('data-do="returnlist"');
+  });
+  it("hides filter controls when the favorite list is empty", () => {
+    const { act, find } = setup(null, variantData);
+    act("fav");
+    expect(find("#main").innerHTML).toContain("مفضلتك فارغة");
+    expect(find("#main").innerHTML).not.toContain('class="filters"');
+  });
+  it("does not rewrite the sample-request product route", () => {
+    const { history, location } = setup(null, variantData, "/sample-request?product=45");
+    expect(location.pathname).toBe("/sample-request");
+    expect(location.search).toBe("?product=45");
+    expect(history.pushState).not.toHaveBeenCalled();
+    expect(history.replaceState).not.toHaveBeenCalled();
+  });
   it("requires size, color and design before adding a variant to the cart", () => {
     const { act, read } = setup(null, variantData);
     act("product:45");

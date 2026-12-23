@@ -1,1 +1,1 @@
-{"routes":[{"path":"/","title":"وسيط | سوقك المحلي"},{"path":"/404","title":"الصفحة غير موجودة"}]}
+{"routes":[{"path":"/","title":"متجر نَسْج"},{"path":"/sample-request","title":"طلب عيّنة"},{"path":"/merchant","title":"بوابة التاجر"},{"path":"/merchant-dashboard","title":"لوحة التاجر"},{"path":"/admin","title":"الإدارة"}]}
