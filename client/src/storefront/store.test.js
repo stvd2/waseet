@@ -104,8 +104,8 @@ function setup(cloud = null, storeData = null, initialUrl = "/") {
       options.signal.addEventListener("abort", () => delete handlers[name]);
     },
   };
-  const defaultTitle = "نَسْج | NASJ — أزياء تركيا ومصر (نسخة تجريبية)";
-  const defaultDescription = "سوق أزياء تجريبي؛ المنتجات والأسعار توضيحية، ولا تتوفر عمليات شراء أو دفع فعلية.";
+  const defaultTitle = "نَسْج | NASJ — أزياء تركيا ومصر";
+  const defaultDescription = "متجر نَسْج للأزياء. الطلب اليدوي والدفع عند الاستلام متاحان، والدفع الإلكتروني غير مفعّل حاليًا.";
   const metaElements = new Map([
     ['meta[name="description"]', { content: defaultDescription }],
     ['meta[property="og:title"]', { content: defaultTitle }],
@@ -183,12 +183,12 @@ describe("NASJ storefront", () => {
     expect(metaElements.get('meta[property="og:url"]').content).toBe("https://nasj-store.vercel.app/");
     act("product:45");
     expect(document.title).toContain("عباية");
-    expect(document.title).toContain("نسخة تجريبية");
+    expect(document.title).not.toContain("نسخة تجريبية");
     expect(metaElements.get('link[rel="canonical"]').href).toBe("https://nasj-store.vercel.app/?product=45");
     expect(metaElements.get('meta[property="og:url"]').content).toBe("https://nasj-store.vercel.app/?product=45");
     expect(metaElements.get('meta[property="og:title"]').content).toBe(document.title);
     expect(metaElements.get('meta[name="twitter:title"]').content).toBe(document.title);
-    expect(metaElements.get('meta[name="description"]').content).toContain("لا تتوفر عمليات شراء أو دفع فعلية");
+    expect(metaElements.get('meta[name="description"]').content).toContain("الدفع عند الاستلام متاحان");
     expect(metaElements.get('meta[property="og:description"]').content).toBe(metaElements.get('meta[name="description"]').content);
     history.back();
     expect(document.title).toBe(defaultTitle);
