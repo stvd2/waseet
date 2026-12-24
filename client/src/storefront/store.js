@@ -698,9 +698,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     if (product) {
       const productTitle = String(product.title || "منتج").trim().slice(0, 42);
       const seller = String(product.seller || product.brand || "").trim().slice(0, 30);
-      const title = `${productTitle} — نَسْج (نسخة تجريبية)`;
-      const summary = `تفاصيل ${productTitle}${seller ? " من " + seller : ""} في نموذج نَسْج التجريبي. `;
-      const description = summary.slice(0, 160 - demoDisclosure.length) + demoDisclosure;
+      const title = `${productTitle} — نَسْج`;
+      const description = `تفاصيل ${productTitle}${seller ? " من " + seller : ""} في متجر نَسْج. الطلب اليدوي والدفع عند الاستلام متاحان، والدفع الإلكتروني غير مفعّل حاليًا.`;
       setPageMetadata({
         title,
         description,
@@ -735,9 +734,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     const label = String(
       view === "list" ? cats[cat] || "كل المنتجات" : viewTitles[view] || cats[cat] || "المنتجات"
     ).trim();
-    const title = `${label.slice(0, 44)} — نَسْج (نسخة تجريبية)`;
-    const summary = `استكشف ${label} في نموذج نَسْج التجريبي. `;
-    const description = summary.slice(0, 160 - demoDisclosure.length) + demoDisclosure;
+    const title = `${label.slice(0, 44)} — نَسْج`;
+    const description = `استكشف ${label} في متجر نَسْج. الطلب اليدوي والدفع عند الاستلام متاحان، والدفع الإلكتروني غير مفعّل حاليًا.`;
     setPageMetadata({
       title,
       description,
@@ -768,7 +766,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
  <div><h3>عن نَسْج</h3>${btn("terms:about", "من نحن")}${btn("sample", "اطلب عيّنة")}</div>
  <div><h3>خدمة العملاء</h3>${btn("track", "تتبّع طلبك")}${btn("terms:ship", "الشحن والتوصيل")}${btn("terms:return", "الإرجاع والاسترداد")}${btn("terms:protect", "حماية المشتري")}</div>
  <div><h3>البيع على نَسْج</h3>${btn("sell", "أضف منتجك")}${btn("terms:seller", "اتفاقية البائع")}${btn("pdf", "بنود نَسْج وآلية العمل PDF")}</div></div>
- <div class="footnote">نَسْج | NASJ • نسخة تجريبية • بيانات المنتجات والبائعين والتقييمات والأسعار والعروض توضيحية. لا يتم تحصيل أموال أو إرسال طلبات للناقل. تُحفظ السلة والطلبات التجريبية في حساب ضيف مرتبط بهذا المتصفح. المقاسات المعروضة أمثلة توضيحية. صور التشكيلة من مشروع نَسْج، وصور المنتجات الأخرى من DummyJSON وصور حملة الشتاء من Unsplash.</div></div>`;
+ <div class="footnote">نَسْج | NASJ • متجر أزياء. الطلب اليدوي والدفع عند الاستلام متاحان حاليًا. الدفع الإلكتروني غير مفعّل، وسيتم تأكيد الشحن والتوصيل يدويًا. تُحفظ السلة والطلبات في حساب الضيف المرتبط بهذا المتصفح. بعض بيانات المنتجات والصور مصدرها كتالوجات تجريبية إلى حين استكمال كتالوج البائعين.</div></div>`;
   }
   function dialog(t, s, cl = "") {
     pop.className = cl;
@@ -1177,8 +1175,8 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     if (!o) return orders();
     const parcels = o.amount.parcels || Math.round(o.amount.ship / 25);
     const demo = o.amount.simulation
-      ? '<div class="info stack"><b>دفع تجريبي مقبول</b><bdi>' + esc(o.amount.payment) + '</bdi>' +
-        Array.from({ length: parcels }, (_, i) => '<div class="pair">شحنة تجريبية ' + (i + 1) +
+      ? '<div class="info stack"><b>تم تسجيل الدفع المحاكى</b><bdi>' + esc(o.amount.payment) + '</bdi>' +
+        Array.from({ length: parcels }, (_, i) => '<div class="pair">شحنة قيد التنسيق ' + (i + 1) +
           ' <bdi>SIM-' + o.id + '-' + (i + 1) + '</bdi></div>').join("") + '</div>'
       : "";
     let lines = o.items
@@ -1200,7 +1198,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       .join("");
     dialog(
       "طلب رقم " + o.id,
-      `<div class="stack"><div class="notice">محاكاة فقط • لم يُخصم أي مبلغ ولم تُرسل شحنة حقيقية.</div>${demo}<div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
+      `<div class="stack"><div class="notice">هذا الطلب مسجل في المتجر. الدفع عند الاستلام متاح، ولا يتم تحصيل أي مبلغ إلكترونيًا. سيؤكد فريق نَسْج الشحن والتوصيل يدويًا.</div>${demo}<div class="pair"><b>${esc(o.city)}</b><span>${esc(o.method)} • ${esc(o.when)}</span></div>
  <div class="info stack">${statuses.map((s, j) => '<div class="row ' + (j <= o.step ? "status" : "muted") + '">' + (j <= o.step ? ico("check") : '<span style="width:20px">○</span>') + s + "</div>").join("")}</div>
  ${lines}${summary(o.amount)}
  ${o.issue ? '<div class="info"><b>اعتراض رقم ' + id + (o.reply?.resolved?" • مغلق":" • قيد المراجعة")+"</b><p>"+esc(o.issue)+"</p><p>"+(o.reply?"رد الإدارة • "+esc(o.reply.response):o.cloud?"وصل اعتراضك إلى المتجر. حدّث الصفحة لمتابعة الرد.":"محفوظ على هذا الجهاز فقط")+"</p></div>" : (o.step < 7 ? btn("advance:" + id, o.step === 6 ? "تأكيد مطابقة المنتج" : "محاكاة المرحلة التالية", "primary") : "") + btn("dispute:" + id, o.step >= 6 ? "طلب إرجاع أو فتح نزاع" : "فتح اعتراض", "secondary")}
@@ -1216,7 +1214,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
       const related = k === "return" ? "protect" : "return";
       dialog(title, `<article class="policyGuide">
         <header><span class="nasjIcon"><img alt="" src="${logoSrc}"></span><p>${esc(intro)}</p></header>
-        <aside><strong>نسخة تجريبية</strong> لا تُحصّل مبالغ ولا تُنفّذ شحنات أو استردادات فعلية. يصل اعتراض الطلب المتزامن إلى إدارة نَسْج فقط.</aside>
+        <aside><strong>تنبيه تشغيلي:</strong> الطلب اليدوي والدفع عند الاستلام متاحان حاليًا. الدفع الإلكتروني والشحن الآلي غير مفعّلين بعد، وتتم متابعة الطلبات والتنسيق مع العميل يدويًا.</aside>
         ${sections.map(([heading, body]) => `<section><h3>${esc(heading)}</h3><p>${esc(body)}</p></section>`).join("")}
         <footer>
           ${btn("orders", "طلباتي", "primary")}
