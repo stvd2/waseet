@@ -15,10 +15,10 @@ create policy nasj_vendor_scope on public.inventory_variants for all to nasj_sto
 grant select on public.inventory_variants to nasj_store_runtime;
 alter table public.merchant_orders enable row level security;
 create policy nasj_vendor_scope on public.merchant_orders for all to nasj_store_runtime using (merchant_id=('merchant-' || nullif(current_setting('nasj.vendor',true),''))) with check (merchant_id=('merchant-' || nullif(current_setting('nasj.vendor',true),'')));
-grant select,update(status,updated_at) on public.merchant_orders to nasj_store_runtime;
+grant select,insert,update(status,updated_at) on public.merchant_orders to nasj_store_runtime;
 alter table public.merchant_order_items enable row level security;
 create policy nasj_vendor_scope on public.merchant_order_items for all to nasj_store_runtime using (order_id in (select id from public.merchant_orders)) with check (order_id in (select id from public.merchant_orders));
-grant select on public.merchant_order_items to nasj_store_runtime;
+grant select,insert on public.merchant_order_items to nasj_store_runtime;
 alter table public.merchant_shipments enable row level security;
 create policy nasj_vendor_scope on public.merchant_shipments for all to nasj_store_runtime using (order_id in (select id from public.merchant_orders)) with check (order_id in (select id from public.merchant_orders));
 grant select,insert,update on public.merchant_shipments to nasj_store_runtime;
@@ -30,7 +30,7 @@ create policy nasj_vendor_scope on public.merchant_notifications for all to nasj
 grant select,insert,update(read_at,updated_at) on public.merchant_notifications to nasj_store_runtime;
 alter table public.merchant_wallets enable row level security;
 create policy nasj_vendor_scope on public.merchant_wallets for all to nasj_store_runtime using (merchant_id=('merchant-' || nullif(current_setting('nasj.vendor',true),''))) with check (merchant_id=('merchant-' || nullif(current_setting('nasj.vendor',true),'')));
-grant select,insert,update(available_balance,lifetime_earnings,updated_at) on public.merchant_wallets to nasj_store_runtime;
+grant select,insert,update(available_balance,pending_balance,lifetime_earnings,updated_at) on public.merchant_wallets to nasj_store_runtime;
 alter table public.merchant_wallet_transactions enable row level security;
 create policy nasj_vendor_scope on public.merchant_wallet_transactions for all to nasj_store_runtime using (merchant_id=('merchant-' || nullif(current_setting('nasj.vendor',true),'')) and wallet_id in (select id from public.merchant_wallets)) with check (merchant_id=('merchant-' || nullif(current_setting('nasj.vendor',true),'')) and wallet_id in (select id from public.merchant_wallets));
 grant select,insert on public.merchant_wallet_transactions to nasj_store_runtime;

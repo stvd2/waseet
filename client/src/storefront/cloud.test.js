@@ -102,10 +102,41 @@ it("passes size, color and design variants to the checkout RPC", async () => {
     issue: null,
     created_at: new Date().toISOString(),
   }));
+  request.mockResolvedValueOnce(reply(true));
   await cloud.checkout("variant-test", [{ id: 45, size: "2–3", color: "أسود", design: "كلاسيكي", qty: 1 }], "جدة", "مدى", false, 145);
   const body = JSON.parse(request.mock.calls[0][1].body);
   expect(body.p_items).toEqual([{ id: 45, size: "2–3", color: "أسود", design: "كلاسيكي", qty: 1 }]);
   expect(request.mock.calls[0][0]).toContain("nasj_demo_checkout");
+});
+
+it("accepts confirmation for a product without inventory variants", async () => {
+  store.set(key, JSON.stringify(valid));
+  request.mockResolvedValueOnce(reply({
+    id: 10000010, city: "جدة", method: "مدى", items: [{ id: 0, qty: 1, size: "", color: "", design: "", price: 120 }],
+    amount: { goods: 120, ship: 25, fee: 0, total: 145 }, step: 0, issue: null, created_at: new Date().toISOString(),
+  }));
+  request.mockResolvedValueOnce(reply(true));
+  await expect(cloud.checkout("no-inventory-test", [{ id: 0, qty: 1 }], "جدة", "مدى", false, 145)).resolves.toBeDefined();
+  expect(request.mock.calls[1][0]).toContain("nasj_demo_payment_confirm");
+});
+
+it("accepts an idempotent confirmation when retrying an already confirmed request", async () => {
+  store.set(key, JSON.stringify(valid));
+  const receipt = { id: 10000011, city: "جدة", method: "مدى", items: [{ id: 0, qty: 1, size: "", color: "", design: "", price: 120 }], amount: { goods: 120, ship: 25, fee: 0, total: 145 }, step: 0, issue: null, created_at: new Date().toISOString() };
+  request.mockResolvedValueOnce(reply(receipt)).mockResolvedValueOnce(reply(true));
+  await cloud.checkout("retry-test", [{ id: 0, qty: 1 }], "جدة", "مدى", false, 145);
+  request.mockResolvedValueOnce(reply(receipt)).mockResolvedValueOnce(reply(true));
+  await expect(cloud.checkout("retry-test", [{ id: 0, qty: 1 }], "جدة", "مدى", false, 145)).resolves.toBeDefined();
+});
+
+it("creates a cash-on-delivery order without simulated payment confirmation", async () => {
+  store.set(key, JSON.stringify(valid));
+  request.mockResolvedValueOnce(reply({
+    id: 10000012, city: "جدة", method: "الدفع عند الاستلام", items: [{ id: 0, qty: 1, size: "", color: "", design: "", price: 120 }],
+    amount: { goods: 120, ship: 25, fee: 0, total: 145 }, step: 0, issue: null, created_at: new Date().toISOString(),
+  }));
+  await expect(cloud.checkout("cod-test", [{ id: 0, qty: 1 }], "جدة", "الدفع عند الاستلام", false, 145)).resolves.toBeDefined();
+  expect(request.mock.calls.some(call => String(call[0]).includes("nasj_demo_payment_confirm"))).toBe(false);
 });
 
 it("accepts Arabic sizes and product color/design options in the catalog", async () => {
