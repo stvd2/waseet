@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { bigint, boolean, integer, jsonb, numeric, pgTable, text, timestamp, varchar } from "drizzle-orm/pg-core";
 
 export const storeCategories = pgTable("store_categories", {
@@ -195,7 +196,7 @@ export const merchantPayoutRequests = pgTable("merchant_payout_requests", {
   walletId: bigint("wallet_id", { mode: "number" }).notNull().references(() => merchantWallets.id, { onDelete: "restrict" }),
   amount: integer("amount").notNull(),
   fee: integer("fee").notNull().default(0),
-  netAmount: integer("net_amount").notNull(),
+  netAmount: integer("net_amount").generatedAlwaysAs(sql`amount - fee`),
   method: varchar("method", { length: 32 }).notNull(),
   accountName: varchar("account_name", { length: 160 }).notNull(),
   accountReference: varchar("account_reference", { length: 240 }).notNull(),

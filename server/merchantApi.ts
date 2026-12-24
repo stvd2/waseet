@@ -18,6 +18,13 @@ import {
 } from "../drizzle/catalog-schema.js";
 import { getCatalogDb } from "./catalogDb.js";
 import { principal } from "./operations.js";
+import {
+  isReturnWindowElapsed,
+  isSystemConfirmedPayment,
+  nextMerchantStatus,
+  walletBucketForPayment,
+  configuredReturnWindowDays,
+} from "./merchantOrderPolicy.js";
 
 const router = express.Router();
 // Vercel rewrites nested URLs to the existing single-segment function.
@@ -127,6 +134,7 @@ async function syncStorefrontOrders(parent: Tx, merchantId: string) {
       select o.id as source_order_id, o.city, o.items, o.amount, o.created_at
       from public.nasj_orders o
       where o.items is not null
+        and coalesce(o.checkout_status, 'confirmed') not in ('payment_failed', 'expired')
         and exists (
           select 1 from jsonb_array_elements(o.items) line
           where (line->>'id')::integer in (${sql.join(assignments.map(assignment => sql`${assignment.productId}`), sql`, `)})
@@ -148,11 +156,12 @@ async function syncStorefrontOrders(parent: Tx, merchantId: string) {
       });
       if (!items.length) continue;
       const amount = row.amount && typeof row.amount === "object" ? row.amount as Record<string, unknown> : {};
+      const paymentStatus = amount.simulation === true ? "simulated" : "pending";
       const subtotal = items.reduce((sum, item) => sum + Math.round(item.unitPrice * item.quantity), 0);
       const shippingFee = Number.isFinite(Number(amount.ship)) ? Math.max(0, Math.round(Number(amount.ship) / Math.max(1, new Set(items.map(item => item.assignment.id)).size))) : 0;
       const commission = items.reduce((sum, item) => sum + Math.round(item.unitPrice * item.quantity * item.assignment.commissionBps / 10000), 0);
       await db.transaction(async tx => {
-        const [created] = await tx.insert(merchantOrders).values({ sourceOrderId: Number(row.source_order_id), merchantId, customerName: "عميل المتجر", city: row.city ?? "", status: "new", subtotal, shippingFee, commission, paymentStatus: "pending", createdAt: new Date(row.created_at), updatedAt: new Date() }).onConflictDoNothing().returning({ id: merchantOrders.id });
+        const [created] = await tx.insert(merchantOrders).values({ sourceOrderId: Number(row.source_order_id), merchantId, customerName: "عميل المتجر", city: row.city ?? "", status: "new", subtotal, shippingFee, commission, paymentStatus, createdAt: new Date(row.created_at), updatedAt: new Date() }).onConflictDoNothing().returning({ id: merchantOrders.id });
         if (!created) return;
         await tx.insert(merchantOrderItems).values(items.map(item => ({ orderId: created.id, merchantProductId: item.assignment.id, productTitle: item.assignment.title, size: item.size, color: item.color, design: item.design, quantity: item.quantity, unitPrice: Math.round(item.unitPrice) })));
       });
@@ -163,26 +172,42 @@ async function syncStorefrontOrders(parent: Tx, merchantId: string) {
   }
 }
 
-async function creditCompletedOrder(db: Tx, merchantId: string, order: typeof merchantOrders.$inferSelect) {
-  if (order.status !== "completed") return;
+export async function creditEligibleDeliveredOrder(db: Tx, merchantId: string, order: typeof merchantOrders.$inferSelect, now = new Date()) {
+  if (order.status !== "delivered" || !isSystemConfirmedPayment(order.paymentStatus)) return false;
+  const [shipment] = await db.select({ deliveredAt: merchantShipments.deliveredAt })
+    .from(merchantShipments).where(eq(merchantShipments.orderId, order.id)).limit(1);
+  if (!shipment?.deliveredAt || !isReturnWindowElapsed(shipment.deliveredAt, now, configuredReturnWindowDays())) return false;
+  const bucket = walletBucketForPayment(order.paymentStatus);
+  if (!bucket) return false;
   const amount = Math.max(0, order.subtotal + order.shippingFee - order.commission);
-  if (amount <= 0) return;
+  if (amount <= 0) return false;
+  const simulated = order.paymentStatus === "simulated";
   await db.transaction(async tx => {
     await tx.insert(merchantWallets).values({ merchantId }).onConflictDoNothing({ target: merchantWallets.merchantId });
     const [wallet] = await tx.select().from(merchantWallets).where(eq(merchantWallets.merchantId, merchantId)).limit(1);
     if (!wallet) throw new Error("تعذر الوصول إلى محفظة التاجر");
+    const balanceAfter = bucket === "available" ? wallet.availableBalance + amount : wallet.pendingBalance + amount;
     const [entry] = await tx.insert(merchantWalletTransactions).values({
       walletId: wallet.id, merchantId, orderId: order.id, type: "earning", amount,
-      balanceAfter: wallet.availableBalance + amount, reference: `order:${order.id}:earning`,
-      description: `أرباح الطلب #${order.id}`, metadata: { subtotal: order.subtotal, shippingFee: order.shippingFee, commission: order.commission },
+      balanceAfter, reference: `order:${order.id}:earning`,
+      description: `${simulated ? "أرباح محاكاة" : "أرباح"} الطلب #${order.id}`,
+      metadata: { subtotal: order.subtotal, shippingFee: order.shippingFee, commission: order.commission, simulated },
     }).onConflictDoNothing({ target: merchantWalletTransactions.reference }).returning({ id: merchantWalletTransactions.id });
     if (!entry) return;
     await tx.update(merchantWallets).set({
-      availableBalance: sql`${merchantWallets.availableBalance} + ${amount}`,
+      ...(bucket === "available" ? { availableBalance: sql`${merchantWallets.availableBalance} + ${amount}` } : { pendingBalance: sql`${merchantWallets.pendingBalance} + ${amount}` }),
       lifetimeEarnings: sql`${merchantWallets.lifetimeEarnings} + ${amount}`,
       updatedAt: new Date(),
     }).where(eq(merchantWallets.id, wallet.id));
   });
+  return true;
+}
+
+async function settleEligibleDeliveredOrders(db: Tx, merchantId: string, now = new Date()) {
+  const eligible = await db.select().from(merchantOrders)
+    .where(and(eq(merchantOrders.merchantId, merchantId), eq(merchantOrders.status, "delivered")))
+    .limit(500);
+  for (const order of eligible) await creditEligibleDeliveredOrder(db, merchantId, order, now);
 }
 
 router.get("/session", scoped(async (req,res,db) => {
@@ -228,6 +253,7 @@ router.get("/inventory", scoped(async (req,res,db) => {
 router.get("/orders", scoped(async (req,res,db) => {
   const merchant = req.merchant!;
   await syncStorefrontOrders(db, merchant.merchantId);
+  await settleEligibleDeliveredOrders(db, merchant.merchantId);
   const orders = await db.select().from(merchantOrders).where(eq(merchantOrders.merchantId, merchant.merchantId)).orderBy(desc(merchantOrders.createdAt), desc(merchantOrders.id)).limit(100);
   const ids = orders.map(order => order.id);
   const items = ids.length ? await db.select().from(merchantOrderItems).where(inArray(merchantOrderItems.orderId, ids)) : [];
@@ -320,9 +346,9 @@ router.post("/payouts", sameOrigin, scoped(async (req,res,db) => {
   try {
     const payout = await db.transaction(async tx => {
       await tx.insert(merchantWallets).values({ merchantId: req.merchant!.merchantId }).onConflictDoNothing({ target: merchantWallets.merchantId });
-      const [wallet] = await tx.select().from(merchantWallets).where(eq(merchantWallets.merchantId, req.merchant!.merchantId)).limit(1);
+      const [wallet] = await tx.select().from(merchantWallets).where(eq(merchantWallets.merchantId, req.merchant!.merchantId)).for("update").limit(1);
       if (!wallet || wallet.availableBalance < amount) throw new Error("INSUFFICIENT_BALANCE");
-      const [created] = await tx.insert(merchantPayoutRequests).values({ merchantId: req.merchant!.merchantId, walletId: wallet.id, amount, fee: 0, netAmount: amount, method, accountName:"تجريبي", accountReference:"DEMO" }).returning();
+      const [created] = await tx.insert(merchantPayoutRequests).values({ merchantId: req.merchant!.merchantId, walletId: wallet.id, amount, fee: 0, method, accountName:"تجريبي", accountReference:"DEMO" }).returning();
       const balanceAfter = wallet.availableBalance - amount;
       await tx.update(merchantWallets).set({ availableBalance: balanceAfter, updatedAt: new Date() }).where(eq(merchantWallets.id, wallet.id));
       await tx.insert(merchantWalletTransactions).values({ walletId: wallet.id, merchantId: req.merchant!.merchantId, payoutId: created.id, type: "withdrawal", amount, balanceAfter, reference: `payout:${created.id}:hold`, description: `حجز طلب السحب #${created.id}`, metadata: { method } });
@@ -365,6 +391,7 @@ router.patch("/orders/:id/shipping", sameOrigin, scoped(async (req,res,db) => {
   const body = (req.body ?? {}) as { carrier?: unknown; trackingNumber?: unknown; status?: unknown; estimatedDelivery?: unknown; labelUrl?: unknown; description?: unknown; location?: unknown };
   const status = typeof body.status === "string" ? body.status : "pending";
   if (!Number.isSafeInteger(orderId) || orderId < 1 || !(SHIPPING_STATUSES as readonly string[]).includes(status)) return res.status(400).json({ error: "بيانات الشحن غير صحيحة" });
+  if (["delivered", "returned"].includes(status)) return res.status(403).json({ error: "حالات التسليم والمرتجع يحدّثها الناقل أو النظام فقط" });
   const [order] = await db.select({ id: merchantOrders.id, status: merchantOrders.status, customerName: merchantOrders.customerName, customerEmail: merchantOrders.customerEmail, customerPhone: merchantOrders.customerPhone }).from(merchantOrders).where(and(eq(merchantOrders.id, orderId), eq(merchantOrders.merchantId, req.merchant!.merchantId))).limit(1);
   if (!order) return res.status(404).json({ error: "الطلب غير موجود" });
   const [existing] = await db.select().from(merchantShipments).where(eq(merchantShipments.orderId, orderId)).limit(1);
@@ -433,16 +460,11 @@ router.patch("/orders/:id", sameOrigin, scoped(async (req,res,db) => {
   const id = Number(req.params.id);
   const status = (req.body as { status?: unknown })?.status;
   if (!Number.isSafeInteger(id) || id < 1 || typeof status !== "string" || !(ORDER_STATUSES as readonly string[]).includes(status)) return res.status(400).json({ error: "حالة الطلب غير صحيحة" });
-  const [updated] = await db.update(merchantOrders).set({ status, updatedAt: new Date() }).where(and(eq(merchantOrders.id, id), eq(merchantOrders.merchantId, req.merchant!.merchantId))).returning();
-  if (!updated) return res.status(404).json({ error: "الطلب غير موجود" });
-  if (updated.status === "completed") {
-    try {
-      await creditCompletedOrder(db, req.merchant!.merchantId, updated);
-    } catch (error) {
-      console.error("Wallet credit failed:", error);
-      return res.status(500).json({ error: "تعذّر حفظ الطلب والأرباح التجريبية" });
-    }
-  }
+  const [current] = await db.select().from(merchantOrders).where(and(eq(merchantOrders.id, id), eq(merchantOrders.merchantId, req.merchant!.merchantId))).limit(1);
+  if (!current) return res.status(404).json({ error: "الطلب غير موجود" });
+  if (!nextMerchantStatus(current.status, status)) return res.status(409).json({ error: "لا يمكن للتاجر القفز أو الرجوع في حالات الطلب، وحالات التسليم والإكمال والمرتجع يحدّثها النظام فقط" });
+  const [updated] = await db.update(merchantOrders).set({ status, updatedAt: new Date() }).where(and(eq(merchantOrders.id, id), eq(merchantOrders.merchantId, req.merchant!.merchantId), eq(merchantOrders.status, current.status))).returning();
+  if (!updated) return res.status(409).json({ error: "تغيّرت حالة الطلب، حدّث القائمة وحاول مجددًا" });
   await recordNotice(db,req.merchant.merchantId,updated.id,"order_status",updated.status);
   res.json(updated);
 }));

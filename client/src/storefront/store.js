@@ -352,7 +352,7 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     if (placing || !db.cart.length) return;
     const control = $("#pay button.primary");
     placing = true;
-    if (control) { control.disabled = true; control.textContent = "جارٍ تأكيد الطلب التجريبي…"; }
+    if (control) { control.disabled = true; control.textContent = "جارٍ إرسال الطلب…"; }
     try {
       await restoration;
       if (signal.aborted || !db.cart.length) return;
@@ -1101,14 +1101,13 @@ export function mountStore(root, collection, storeData = null, cloud = null) {
     if (!db.cart.length) return cart();
     dialog(
       "مراجعة الطلب",
-      `<form class="stack" id="pay"><div class="notice">تجربة شراء فقط. لا تدخل أي بيانات بنكية أو عنوان شخصي. لن تخصم أي أموال.</div>
+      `<form class="stack" id="pay"><div class="notice">الطلب اليدوي والدفع عند الاستلام متاحان حاليًا. لا تُدخل بيانات بنكية؛ الدفع الإلكتروني غير مفعّل ولن تُخصم أي أموال إلكترونيًا.</div>
  <label>مدينة التوصيل<select name="city" class="full">${cityOptions()}</select></label><p class="muted">عنوان تجريبي • التوصيل إلى الباب خلال يومين إلى 5 أيام عمل بعد الشحن.</p>
- <div><b>طريقة الدفع التجريبية</b><div class="row wrapline margin">${["مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div></div>
+ <div><b>طريقة الدفع</b><div class="row wrapline margin">${["الدفع عند الاستلام", "مدى", "Apple Pay", "Visa"].map((s, i) => '<label class="check"><input type="radio" name="method" value="' + s + '" ' + (!i ? "checked" : "") + ">" + s + "</label>").join("")}</div><p class="muted">الدفع عند الاستلام متاح حاليًا، والدفع الإلكتروني سيُفعّل لاحقًا.</p></div>
  <div class="info"><label class="check"><input id="protection" type="checkbox" name="protect"><span><b>حماية إضافية للطلب مقابل 5 ر.س</b>متابعة خاصة لمطالبة النقل. حقوقك النظامية محفوظة دون الاشتراك.</span></label></div>
- <label>نتيجة محاكاة الدفع<select name="scenario" class="full"><option value="approved">قبول الدفع التجريبي</option><option value="declined">رفض الدفع واختبار إعادة المحاولة</option></select></label>
  ${cloud?'<label>كود الخصم (اختياري)</label><div class="row"><input id="promo" name="promo" class="field" aria-label="كود الخصم" maxlength="24" dir="ltr">'+btn("coupon","تطبيق","secondary")+'</div><div role="status" id="couponResult"></div>':""}
  <div id="breakdown">${summary(totals())}</div><label class="check"><input type="checkbox" required name="ok"><span>راجعت الإجمالي وأوافق على شروط الشحن والإرجاع.</span></label>
- <div class="pair">${btn("terms:ship", "الشحن", "link")}${btn("terms:return", "الإرجاع", "link")}${btn("pdf", "كامل البنود", "link")}</div><button class="primary full">تأكيد الطلب التجريبي</button>${btn("cart", "تعديل السلة", "link")}</form>`,
+ <div class="pair">${btn("terms:ship", "الشحن", "link")}${btn("terms:return", "الإرجاع", "link")}${btn("pdf", "كامل البنود", "link")}</div><button class="primary full">إرسال الطلب</button>${btn("cart", "تعديل السلة", "link")}</form>`,
       "side"
     );
   }

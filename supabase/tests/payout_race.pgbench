@@ -1,0 +1,23 @@
+-- Two-client PostgreSQL/pgbench race for one wallet with balance 100.
+-- The shell wrapper runs two actual concurrent requests and asserts one success.
+\set amount 100
+BEGIN;
+SELECT available_balance FROM public.merchant_wallets
+WHERE id = :wallet_id AND merchant_id = :merchant_id
+FOR UPDATE;
+WITH debited AS (
+  UPDATE public.merchant_wallets
+  SET available_balance = available_balance - :amount,
+      total_withdrawn = total_withdrawn + :amount,
+      updated_at = now()
+  WHERE id = :wallet_id
+    AND merchant_id = :merchant_id
+    AND available_balance >= :amount
+  RETURNING id, merchant_id, available_balance
+)
+INSERT INTO public.merchant_wallet_transactions
+  (wallet_id, merchant_id, type, amount, balance_after, reference, description, metadata)
+SELECT id, merchant_id, 'withdrawal', :amount, available_balance,
+       'pgbench-race-' || gen_random_uuid(), 'pgbench concurrency test', '{}'::jsonb
+FROM debited;
+COMMIT;

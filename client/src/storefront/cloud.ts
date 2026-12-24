@@ -189,7 +189,24 @@ export const cloud = {
         ...(coupon?{p_code:coupon}:{}),
       }
     );
+    if (method !== "الدفع عند الاستلام") {
+      const confirmed = await nasjRequest(
+        "/rest/v1/rpc/nasj_demo_payment_confirm",
+        access_token,
+        { p_request: request }
+      );
+      if (confirmed !== true && !(Array.isArray(confirmed) && confirmed[0] === true)) throw new Error("DEMO_PAYMENT_NOT_CONFIRMED");
+    }
     return order.parse(Array.isArray(saved) ? saved[0] : saved);
+  },
+  async failPayment(request: string) {
+    const { access_token } = await guest();
+    const released = await nasjRequest(
+      "/rest/v1/rpc/nasj_demo_payment_failed",
+      access_token,
+      { p_request: request }
+    );
+    return released === true || (Array.isArray(released) && released[0] === true);
   },
   async update(id: string, change: { step: number } | { issue: string }) {
     const { access_token } = await guest();
